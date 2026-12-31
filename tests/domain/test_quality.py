@@ -96,10 +96,15 @@ def test_empty_data_is_error_not_fabricated():
 
 def test_detects_duplicates_bad_ohlc_and_missing_sessions():
     r = validate_bars(
-        [_bar(date(2024, 1, 2)), _bar(date(2024, 1, 2)), _bar(date(2024, 1, 3), h=8)],
+        [_bar(date(2024, 1, 2)), _bar(date(2024, 1, 2)), _bar(date(2024, 1, 5), h=8)],
         calendar=get_calendar("BVMF"),
     )
     assert {"duplicate_timestamp", "invalid_ohlc", "missing_bars"} <= r.codes()
+    missing = [issue for issue in r.issues if issue.code == "missing_bars"]
+    assert [issue.bar_time for issue in missing] == [
+        get_calendar("BVMF").open_time(date(2024, 1, 3)),
+        get_calendar("BVMF").open_time(date(2024, 1, 4)),
+    ]
 
 
 # --- models -----------------------------------------------------------------
@@ -383,30 +388,56 @@ def test_consecutive_sessions_are_clean_with_calendar():
     assert validate_bars(bars, calendar=bvmf).issues == ()
 
 
-def test_invalid_bar_does_not_cover_its_session():
+def test_invalid_bar_still_covers_its_session():
     bvmf = get_calendar("BVMF")
-    # Jan 3's bar is present but fails OHLC validation, so the session has no
-    # usable bar and is reported as missing (warning).
+    # Coverage is literal: any bar on a venue-local date covers that session;
+    # corrupt bars are reported by their own error codes, not as missing_bars.
     report = validate_bars([_bar(date(2024, 1, 2)), _bar(date(2024, 1, 3), h=8)], calendar=bvmf)
-    assert {"invalid_ohlc", "missing_bars"} <= report.codes()
-    missing = [issue for issue in report.issues if issue.code == "missing_bars"]
-    assert len(missing) == 1
-    assert missing[0].bar_time == bvmf.open_time(date(2024, 1, 3))
-    assert "2024-01-03" in missing[0].message
+    assert report.codes() == {"invalid_ohlc"}
+    assert "missing_bars" not in report.codes()
 
-    # A bar with negative volume is also unusable for coverage.
     neg_volume = _daily(date(2024, 1, 3), volume=Decimal("-1"))
     report2 = validate_bars([_bar(date(2024, 1, 2)), neg_volume], calendar=bvmf)
-    assert {"negative_volume", "missing_bars"} <= report2.codes()
+    assert report2.codes() == {"negative_volume"}
 
 
-def test_duplicate_valid_bar_still_covers_its_session():
+def test_duplicate_bar_still_covers_its_session():
     bvmf = get_calendar("BVMF")
     bars = [_bar(date(2024, 1, 2)), _bar(date(2024, 1, 2)), _bar(date(2024, 1, 4))]
     report = validate_bars(bars, calendar=bvmf)
     missing = [issue for issue in report.issues if issue.code == "missing_bars"]
     assert len(missing) == 1
     assert missing[0].bar_time == bvmf.open_time(date(2024, 1, 3))
+
+
+def test_evening_instant_uses_venue_local_date_for_off_session():
+    bvmf = get_calendar("BVMF")
+    # 2024-01-03 02:00 UTC is 2024-01-02 23:00 BRT: venue-local date Jan 2.
+    evening = _daily(date(2024, 1, 2), open_time=datetime(2024, 1, 3, 2, tzinfo=UTC))
+    report = validate_bars([evening], calendar=bvmf)
+    assert report.codes() == {"off_session"}
+    message = report.issues[0].message
+    assert "session open 2024-01-02T13:00:00+00:00 for 2024-01-02" in message
+    assert "session open 2024-01-03" not in message
+
+    # Same instant for XNYS is 2024-01-02 21:00 EST.
+    xnys = get_calendar("XNYS")
+    report_us = validate_bars([evening], calendar=xnys)
+    assert report_us.codes() == {"off_session"}
+    assert "for 2024-01-02" in report_us.issues[0].message
+
+
+def test_missing_bars_range_uses_venue_local_dates():
+    bvmf = get_calendar("BVMF")
+    # First bar's venue-local date is Jan 2 (locally 23:00), second is Jan 4,
+    # so Jan 3 is genuinely missing. A UTC-date fallback would misattribute
+    # the first bar to Jan 3 and hide the gap.
+    evening = _daily(date(2024, 1, 2), open_time=datetime(2024, 1, 3, 2, tzinfo=UTC))
+    report = validate_bars([evening, _bar(date(2024, 1, 4))], calendar=bvmf)
+    missing = [issue for issue in report.issues if issue.code == "missing_bars"]
+    assert len(missing) == 1
+    assert missing[0].bar_time == bvmf.open_time(date(2024, 1, 3))
+    assert report.codes() == {"off_session", "missing_bars"}
 
 
 # --- BarSeries integration --------------------------------------------------

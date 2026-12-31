@@ -12,15 +12,18 @@ Calendar rules:
   its venue-local date; any other timeframe must fall inside
   ``[open, close)`` of an open session.
 * ``missing_bars`` — every trading session between the venue-local dates of
-  the first and last bars must be covered by at least one *usable* bar (a bar
-  free of per-bar errors). Sessions whose only bars are corrupt therefore
-  surface both the per-bar error and a missing-coverage warning.
+  the first and last bars must have at least one bar. Coverage is literal:
+  any bar on a venue-local date covers that session, and corrupt bars are
+  reported through their own error codes rather than as missing coverage.
+
+Venue-local dates come from :meth:`SessionCalendar.venue_date`, which converts
+the UTC instant using the venue's timezone (not the UTC date).
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -89,25 +92,6 @@ class DataQualityReport(BaseModel):
     def codes(self) -> set[str]:
         """Return the distinct issue codes present in this report."""
         return {issue.code for issue in self.issues}
-
-
-def _venue_local_date(calendar: SessionCalendar, instant: datetime) -> date:
-    """Return the venue-local trading date containing ``instant``.
-
-    The session calendar protocol does not expose a timezone, so the date is
-    inferred from the session bounds: the session ``d`` whose half-open
-    interval ``[open_time(d), close_time(d))`` contains the instant is the
-    bar's venue-local date. Instants outside every session fall back to the
-    UTC date; the calendar checks still flag them as off-session.
-    """
-    utc_date = instant.astimezone(UTC).date()
-    for offset in (0, -1, 1):
-        candidate = utc_date + timedelta(days=offset)
-        if not calendar.is_open_date(candidate):
-            continue
-        if calendar.open_time(candidate) <= instant < calendar.close_time(candidate):
-            return candidate
-    return utc_date
 
 
 def validate_bars(
@@ -215,12 +199,9 @@ def validate_bars(
                 )
             )
 
-        local_date = (
-            _venue_local_date(calendar, bar_time) if calendar is not None else bar_time.date()
-        )
+        local_date = calendar.venue_date(bar_time) if calendar is not None else bar_time.date()
         all_dates.append(local_date)
-        if positive_prices and volume_ok and ohlc_ok:
-            covered_dates.add(local_date)
+        covered_dates.add(local_date)
 
         if calendar is not None:
             off_session_message: str | None = None

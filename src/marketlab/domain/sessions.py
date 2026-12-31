@@ -64,6 +64,10 @@ class SessionCalendar(Protocol):
         """Return whether the aware instant ``dt`` falls inside a session."""
         ...
 
+    def venue_date(self, dt: datetime) -> date:
+        """Return the venue-local calendar date of the aware instant ``dt``."""
+        ...
+
 
 def _require_aware(dt: datetime) -> datetime:
     if dt.tzinfo is None or dt.utcoffset() is None:
@@ -119,10 +123,14 @@ class ExchangeCalendarAdapter:
 
     def is_open_at(self, dt: datetime) -> bool:
         instant = _require_aware(dt)
-        local_date = instant.astimezone(ZoneInfo(str(self._calendar.tz))).date()
+        local_date = self.venue_date(instant)
         if not self.is_open_date(local_date):
             return False
         return self.open_time(local_date) <= instant < self.close_time(local_date)
+
+    def venue_date(self, dt: datetime) -> date:
+        instant = _require_aware(dt)
+        return instant.astimezone(ZoneInfo(str(self._calendar.tz))).date()
 
 
 class AlwaysOpenCalendar:
@@ -147,6 +155,9 @@ class AlwaysOpenCalendar:
     def is_open_at(self, dt: datetime) -> bool:
         _require_aware(dt)
         return True
+
+    def venue_date(self, dt: datetime) -> date:
+        return _require_aware(dt).date()
 
 
 @cache

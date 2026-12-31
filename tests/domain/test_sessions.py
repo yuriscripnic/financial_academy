@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -103,6 +104,31 @@ def test_adapter_converts_non_utc_aware_datetimes():
 def test_adapter_rejects_naive_datetimes():
     with pytest.raises(ValueError):
         get_calendar("BVMF").is_open_at(datetime(2024, 1, 2, 15, 0))
+
+
+def test_adapter_venue_date_uses_exchange_timezone():
+    bvmf = get_calendar("BVMF")
+    # 2024-01-03 02:00 UTC is 2024-01-02 23:00 in America/Sao_Paulo (UTC-3).
+    assert bvmf.venue_date(datetime(2024, 1, 3, 2, tzinfo=UTC)) == date(2024, 1, 2)
+    assert bvmf.venue_date(datetime(2024, 1, 3, 3, tzinfo=UTC)) == date(2024, 1, 3)
+    # Aware non-UTC input converts correctly too.
+    assert bvmf.venue_date(datetime(2024, 1, 2, 23, tzinfo=ZoneInfo("America/Sao_Paulo"))) == date(
+        2024, 1, 2
+    )
+    # 2024-01-03 02:00 UTC is 2024-01-02 21:00 in America/New_York (EST, UTC-5).
+    xnys = get_calendar("XNYS")
+    assert xnys.venue_date(datetime(2024, 1, 3, 2, tzinfo=UTC)) == date(2024, 1, 2)
+    assert xnys.venue_date(datetime(2024, 1, 3, 5, tzinfo=UTC)) == date(2024, 1, 3)
+    with pytest.raises(ValueError):
+        bvmf.venue_date(datetime(2024, 1, 3, 2))
+
+
+def test_always_open_calendar_venue_date_is_utc_date():
+    crypto = AlwaysOpenCalendar()
+    assert crypto.venue_date(datetime(2024, 1, 7, 23, 59, tzinfo=UTC)) == date(2024, 1, 7)
+    assert crypto.venue_date(datetime(2024, 1, 8, 0, 0, tzinfo=UTC)) == date(2024, 1, 8)
+    with pytest.raises(ValueError):
+        crypto.venue_date(datetime(2024, 1, 7, 3))
 
 
 def test_adapter_open_and_close_reject_non_session_dates():
