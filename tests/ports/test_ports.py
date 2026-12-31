@@ -1,10 +1,11 @@
+import inspect
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
 
-from marketlab.domain.instruments import AssetClass, Instrument, Venue
+from marketlab.domain.instruments import AssetClass, Instrument
 from marketlab.domain.market_data import (
     AdjustmentPolicy,
     BarSeries,
@@ -191,16 +192,16 @@ def test_macro_and_fx_protocols_are_runtime_checkable() -> None:
     assert isinstance(_FakeFxProvider(), FXRateProvider)
 
 
-def test_fake_market_provider_uses_default_raw_adjustment() -> None:
+def test_market_data_provider_get_bars_defaults_to_raw_adjustment() -> None:
+    signature = inspect.signature(MarketDataProvider.get_bars)
+    assert signature.parameters["adjustment"].default is AdjustmentPolicy.RAW
+
     provider = _FakeMarketDataProvider()
     assert isinstance(provider, MarketDataProvider)
-    venue = Venue(code="B3", name="B3", timezone="America/Sao_Paulo", calendar_name="BVMF")
-    instrument = Instrument(
-        id="B3:PETR4",
-        symbol="PETR4",
-        name="Petrobras PN",
-        asset_class=AssetClass.STOCK,
-        venue=venue,
-        quote_currency="BRL",
-    )
-    assert instrument.id == "B3:PETR4"
+    with pytest.raises(DataUnavailableError):
+        provider.get_bars(
+            "B3:PETR4",
+            Timeframe.D1,
+            datetime(2024, 1, 1, tzinfo=UTC),
+            datetime(2024, 1, 31, tzinfo=UTC),
+        )
