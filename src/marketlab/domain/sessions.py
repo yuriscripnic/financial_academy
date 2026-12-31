@@ -22,10 +22,16 @@ from marketlab.domain.errors import DomainError
 _ALWAYS_OPEN_NAME = "24/7"
 _EXCHANGE_CALENDAR_NAMES = frozenset({"BVMF", "XNYS", "XETR", "XPAR", "XLON", "XTKS", "XHKG"})
 
-# exchange_calendars reports BVMF's close as 18:00 America/Sao_Paulo, which
-# includes the post-market session. The regular B3 equity session ends at
+# exchange_calendars reports BVMF's regular close as 18:00 America/Sao_Paulo,
+# which includes the post-market session. The regular B3 equity session ends at
 # 17:00 local time, which is what SessionCalendar.close_time represents.
-_REGULAR_CLOSE_OVERRIDES: dict[str, time] = {"BVMF": time(17, 0)}
+# Early closes and late opens come from the calendar: only a session whose
+# library open/close match the regular schedule is adjusted.
+_BVMF_LIBRARY_REGULAR_OPEN = time(10, 0)
+_BVMF_LIBRARY_REGULAR_CLOSE = time(18, 0)
+_REGULAR_SESSION_OVERRIDES: dict[str, tuple[time, time, time]] = {
+    "BVMF": (_BVMF_LIBRARY_REGULAR_OPEN, _BVMF_LIBRARY_REGULAR_CLOSE, time(17, 0)),
+}
 
 
 class CalendarNotFoundError(DomainError, ValueError):
@@ -98,12 +104,18 @@ class ExchangeCalendarAdapter:
     def close_time(self, day: date) -> datetime:
         if not self.is_open_date(day):
             raise ValueError(f"{day} is not a trading session for {self.name}")
-        override = _REGULAR_CLOSE_OVERRIDES.get(self.name)
+        timestamp = self._timestamp(day)
+        closed = self._calendar.session_close(timestamp).to_pydatetime()
+        override = _REGULAR_SESSION_OVERRIDES.get(self.name)
         if override is not None:
-            local = datetime.combine(day, override, tzinfo=ZoneInfo(str(self._calendar.tz)))
-            return _require_aware(local)
-        closed = self._calendar.session_close(self._timestamp(day))
-        return _require_aware(closed.to_pydatetime())
+            regular_open, regular_close, session_close = override
+            tz = ZoneInfo(str(self._calendar.tz))
+            opened_local = self._calendar.session_open(timestamp).to_pydatetime().astimezone(tz)
+            closed_local = closed.astimezone(tz)
+            if opened_local.time() == regular_open and closed_local.time() == regular_close:
+                local_close = datetime.combine(day, session_close, tzinfo=tz)
+                return _require_aware(local_close)
+        return _require_aware(closed)
 
     def is_open_at(self, dt: datetime) -> bool:
         instant = _require_aware(dt)

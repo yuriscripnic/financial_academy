@@ -135,3 +135,25 @@ def test_always_open_calendar():
 def test_exchange_calendar_is_reusable_protocol():
     calendar: SessionCalendar = ExchangeCalendarAdapter("XETR")
     assert calendar.is_open_date(date(2024, 1, 2)) is True
+
+
+def test_bvmf_special_session_preserves_calendar_late_open_and_close():
+    # Ash Wednesday 2024-02-14 is a BVMF special session: 13:00-18:00 local.
+    bvmf = get_calendar("BVMF")
+    assert bvmf.is_open_date(date(2024, 2, 14)) is True
+    assert bvmf.open_time(date(2024, 2, 14)) == datetime(2024, 2, 14, 16, tzinfo=UTC)
+    assert bvmf.close_time(date(2024, 2, 14)) == datetime(2024, 2, 14, 21, tzinfo=UTC)
+    assert bvmf.is_open_at(datetime(2024, 2, 14, 20, 30, tzinfo=UTC)) is True
+    assert bvmf.is_open_at(datetime(2024, 2, 14, 21, 0, tzinfo=UTC)) is False
+    # Regular sessions still use the 17:00 BRT close (20:00 UTC).
+    assert bvmf.close_time(date(2024, 1, 2)) == datetime(2024, 1, 2, 20, tzinfo=UTC)
+
+
+def test_xnys_early_close_comes_from_calendar():
+    # Day after Thanksgiving 2024-11-29 closes early at 13:00 ET = 18:00 UTC.
+    xnys = get_calendar("XNYS")
+    assert xnys.is_open_date(date(2024, 11, 29)) is True
+    assert xnys.open_time(date(2024, 11, 29)) == datetime(2024, 11, 29, 14, 30, tzinfo=UTC)
+    assert xnys.close_time(date(2024, 11, 29)) == datetime(2024, 11, 29, 18, tzinfo=UTC)
+    assert xnys.is_open_at(datetime(2024, 11, 29, 17, 30, tzinfo=UTC)) is True
+    assert xnys.is_open_at(datetime(2024, 11, 29, 18, 0, tzinfo=UTC)) is False
