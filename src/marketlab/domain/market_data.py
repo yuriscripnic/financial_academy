@@ -7,13 +7,16 @@ layer rather than rejected at construction, so malformed provider data can be
 inspected and reported instead of silently dropped.
 """
 
+from __future__ import annotations
+
 import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+from marketlab.domain.quality import DataQualityReport
 
 _INSTRUMENT_ID_PATTERN = re.compile(r"^[A-Z0-9_]+:[A-Z0-9._-]+$")
 _CURRENCY_PATTERN = re.compile(r"^[A-Z]{2,10}$")
@@ -164,7 +167,7 @@ class BarSeries(BaseModel):
     timeframe: Timeframe
     bars: tuple[Bar, ...]
     provenance: DataProvenance
-    quality: Any | None = None
+    quality: DataQualityReport | None = None
 
     @field_validator("instrument_id")
     @classmethod
@@ -248,7 +251,7 @@ class CorporateAction(BaseModel):
         return _validate_currency(value)
 
     @model_validator(mode="after")
-    def _check_dividend_currency(self) -> "CorporateAction":
+    def _check_dividend_currency(self) -> CorporateAction:
         if self.action_type is CorporateActionType.DIVIDEND and self.currency is None:
             raise ValueError("dividends require a currency")
         return self
