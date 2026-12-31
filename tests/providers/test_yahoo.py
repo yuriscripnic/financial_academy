@@ -612,3 +612,84 @@ def test_default_provider_uses_yfinance_client_without_network():
     p = YahooFinanceProvider()
     assert isinstance(p._client, YFinanceClient)
     assert p.capabilities().provider_id == "yahoo"
+
+
+def test_non_numeric_ohlcv_rows_are_dropped_without_leaking_invalid_operation():
+    idx = pd.DatetimeIndex(
+        ["2024-01-03 10:00", "2024-01-04 10:00"], tz="America/Sao_Paulo"
+    )
+    df = pd.DataFrame(
+        {
+            "Open": [10.0, "N/A"],
+            "High": [11.0, "oops"],
+            "Low": [9.5, 10.5],
+            "Close": [10.5, 11.5],
+            "Volume": [1000, "N/A"],
+            "Dividends": [0.0, 0.0],
+            "Stock Splits": [0.0, 0.0],
+        },
+        index=idx,
+    )
+    p = YahooFinanceProvider(client=RecordingClient(df))
+    s = p.get_bars(
+        "B3:PETR4", Timeframe.D1, datetime(2024, 1, 1, tzinfo=UTC), datetime(2024, 1, 5, tzinfo=UTC)
+    )
+    assert len(s.bars) == 1
+    assert s.bars[0].open_time == datetime(2024, 1, 3, 13, tzinfo=UTC)
+
+    only_bad = df.iloc[[1]].copy()
+    with pytest.raises(DataUnavailableError):
+        YahooFinanceProvider(client=RecordingClient(only_bad)).get_bars(
+            "B3:PETR4",
+            Timeframe.D1,
+            datetime(2024, 1, 1, tzinfo=UTC),
+            datetime(2024, 1, 5, tzinfo=UTC),
+        )
+
+
+def test_yfinance_client_history_wraps_errors_as_provider_error(monkeypatch):
+    import yfinance
+
+    class FailingTicker:
+        def __init__(self, symbol):
+            pass
+
+        def history(self, **kwargs):
+            raise RuntimeError("rate limited")
+
+    monkeypatch.setattr(yfinance, "Ticker", FailingTicker)
+    with pytest.raises(ProviderError, match="PETR4.SA") as excinfo:
+        YFinanceClient().history(
+            "PETR4.SA", datetime(2024, 1, 1, tzinfo=UTC), datetime(2024, 1, 5, tzinfo=UTC), "1d"
+        )
+    assert isinstance(excinfo.value.__cause__, RuntimeError)
+
+
+def test_yfinance_client_fast_info_wraps_errors_as_data_unavailable(monkeypatch):
+    import yfinance
+
+    class FailingTicker:
+        def __init__(self, symbol):
+            pass
+
+        @property
+        def fast_info(self):
+            raise KeyError("missing metadata")
+
+    monkeypatch.setattr(yfinance, "Ticker", FailingTicker)
+    with pytest.raises(DataUnavailableError, match="PETR4.SA") as excinfo:
+        YFinanceClient().fast_info_last_price("PETR4.SA")
+    assert isinstance(excinfo.value.__cause__, KeyError)
+
+
+def test_yfinance_client_search_wraps_errors_as_provider_error(monkeypatch):
+    import yfinance
+
+    class FailingSearch:
+        def __init__(self, query):
+            raise RuntimeError("search unavailable")
+
+    monkeypatch.setattr(yfinance, "Search", FailingSearch)
+    with pytest.raises(ProviderError, match="PETR4") as excinfo:
+        YFinanceClient().search("PETR4")
+    assert isinstance(excinfo.value.__cause__, RuntimeError)

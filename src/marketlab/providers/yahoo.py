@@ -10,6 +10,9 @@ Decisions and limitations:
   raise :class:`ProviderError` rather than approximating Yahoo's adjustments.
 * ``H4`` has no native Yahoo interval and is rejected with
   :class:`ProviderError`.
+* History OHLCV cells are coerced to numbers; rows with missing or
+  non-numeric values are dropped, and an empty/all-invalid result raises
+  :class:`DataUnavailableError`.
 * History timestamps are converted to UTC. Naive indices are interpreted in
   the instrument venue's timezone (from the venue table) and then converted.
 * Corporate action ``ex_date`` values use the timestamp's venue-local calendar
@@ -85,7 +88,9 @@ class YFinanceClient:
     ``yfinance`` is imported lazily inside each method so constructing the
     provider never performs network access or import-time side effects.
     ``yfinance``'s fast-info API exposes no reliable quote timestamp, so the
-    provider falls back to the fetch time.
+    provider falls back to the fetch time. Backend and network exceptions are
+    translated into :class:`ProviderError` / :class:`DataUnavailableError`
+    with the symbol or query for context.
     """
 
     def history(
@@ -93,28 +98,49 @@ class YFinanceClient:
     ) -> pd.DataFrame:
         import yfinance as yf  # type: ignore[import-untyped]
 
-        ticker = yf.Ticker(symbol)
-        frame: pd.DataFrame = ticker.history(
-            start=start,
-            end=end,
-            interval=interval,
-            auto_adjust=False,
-            actions=True,
-        )
+        try:
+            ticker = yf.Ticker(symbol)
+            frame: pd.DataFrame = ticker.history(
+                start=start,
+                end=end,
+                interval=interval,
+                auto_adjust=False,
+                actions=True,
+            )
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise ProviderError(
+                f"Yahoo Finance history request failed for {symbol!r}"
+            ) from exc
         return frame
 
     def fast_info_last_price(self, symbol: str) -> tuple[float, datetime | None]:
         import yfinance as yf
 
-        last_price = yf.Ticker(symbol).fast_info.last_price
-        if last_price is None:
-            return (float("nan"), None)
-        return (float(last_price), None)
+        try:
+            last_price = yf.Ticker(symbol).fast_info.last_price
+            if last_price is None:
+                return (float("nan"), None)
+            return (float(last_price), None)
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise DataUnavailableError(
+                f"Yahoo Finance latest quote unavailable for {symbol!r}"
+            ) from exc
 
     def search(self, query: str) -> list[dict[str, Any]]:
         import yfinance as yf
 
-        quotes: list[dict[str, Any]] = list(yf.Search(query).quotes)
+        try:
+            quotes: list[dict[str, Any]] = list(yf.Search(query).quotes)
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise ProviderError(
+                f"Yahoo Finance search failed for {query!r}"
+            ) from exc
         return quotes
 
 
@@ -298,6 +324,9 @@ class YahooFinanceProvider:
         local_index = _venue_local_index(frame.index, info.venue.timezone)
         clean = frame.loc[:, list(_OHLCV_COLUMNS)].copy()
         clean.index = local_index
+        # Malformed non-numeric cells are coerced to NaN and dropped along
+        # with missing rows; if nothing valid remains, raise below.
+        clean = clean.apply(pd.to_numeric, errors="coerce")
         clean = clean.dropna(how="any")
         if clean.empty:
             raise DataUnavailableError(
