@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "marketlab"
+version = "0.1.0"
+description = "Financial Market Lab — educational investment research and paper trading"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2",
+    "pydantic-settings>=2",
+    "pandas",
+    "numpy",
+    "plotly",
+    "streamlit",
+    "duckdb",
+    "pyarrow",
+    "sqlalchemy>=2",
+    "exchange-calendars",
+    "yfinance",
+    "httpx",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+llm = ["anthropic"]
+dev = ["pytest", "ruff", "mypy", "pandas-stubs", "types-PyYAML"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["marketlab.providers.*", "marketlab.app.*", "marketlab.storage.*", "marketlab.analysis.*"]
+strict = false
