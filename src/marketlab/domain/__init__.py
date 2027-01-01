@@ -11,6 +11,7 @@ from marketlab.domain.instruments import (
     Venue,
 )
 from marketlab.domain.money import FxConversion, FxRate, Money, convert_money
+from marketlab.domain.risk import RiskConfig, SizingRule
 
 __all__ = [
     "AssetClass",
@@ -26,6 +27,8 @@ __all__ = [
     "InstrumentSpec",
     "Money",
     "OptionType",
+    "RiskConfig",
+    "SizingRule",
     "Venue",
     "convert_money",
 ]
