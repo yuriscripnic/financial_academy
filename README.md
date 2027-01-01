@@ -101,11 +101,11 @@ esquema de forma idempotente (`init_db`); as migrações Alembic em
   custos explícitos, conversão cambial com taxas registradas, benchmark CDI
   opcional e notas metodológicas.
 - **Strategy Lab** (`src/marketlab/app/pages/3_Strategy_Lab.py`): configura
-  estratégia (`sma_cross` ou `rsi_reversion`), parâmetros, controles de risco
-  e custos; executa backtest determinístico com benchmark CDI opcional; mostra
-  métricas, curva de patrimônio, operações, ordens rejeitadas, modelo de custos
-  (com alerta quando é o fallback padrão) e permite pedir revisão pedagógica
-  (backtest e robustez) ao mentor.
+  estratégia (`sma_cross` ou `rsi_reversion`), parâmetros e controles de risco;
+  executa backtest determinístico com benchmark CDI opcional; mostra métricas,
+  curva de patrimônio, operações, ordens rejeitadas e o modelo de custos
+  configurado em `config/costs.toml` (com alerta quando é o fallback padrão);
+  permite pedir revisão pedagógica (backtest e robustez) ao mentor.
 - **Paper Trading** (`src/marketlab/app/pages/4_Paper_Trading.py`): cria
   contas virtuais, registra ordens manuais a mercado/limitadas sobre a última
   cotação, processa/cancela ordens abertas, avalia estratégias sob demanda e
@@ -113,7 +113,8 @@ esquema de forma idempotente (`init_db`); as migrações Alembic em
   pedagógica da carteira.
 - **Mentor** (`src/marketlab/app/pages/5_Mentor.py`): revisões e conversa
   educacional com o mentor; perfil de aprendizagem e diário de estudos;
-  histórico de revisões. Sem chave de API, responde no modo determinístico.
+  histórico da conversa e última revisão. Sem chave de API, responde no modo
+  determinístico.
 - **Aprender** (`src/marketlab/app/pages/6_Learn.py`): navega os artigos
   Markdown validados em `docs/financial-products/`,
   `docs/technical-analysis/` e `docs/trading-strategies/`.
