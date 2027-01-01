@@ -46,7 +46,7 @@ def test_rejections_leave_state_unchanged_and_shorts():
     b = BrokerSimulator(_inst(), ZERO, get_calendar("BVMF"), Money(Decimal("50"), "BRL"))
     o = b.submit_market_order(OrderSide.BUY, Decimal("10"), Decimal("10"), _ts(2))
     assert o.status is OrderStatus.REJECTED and o.reason == "insufficient_cash" and b.cash == Money(Decimal("50"), "BRL")
-    assert b.submit_market_order(OrderSide.SELL, Decimal("1"), Decimal("10"), _ts(2)).reason == "insufficient_position"
+    assert b.submit_market_order(OrderSide.SELL, Decimal("1"), Decimal("10"), _ts(2)).reason == "not_shortable"
     weekend = BrokerSimulator(_inst(), ZERO, get_calendar("BVMF"), Money(Decimal("100"), "BRL"))
     assert weekend.submit_market_order(OrderSide.BUY, Decimal("1"), Decimal("10"),
         datetime(2024, 1, 6, 13, tzinfo=timezone.utc)).reason == "outside_session"
@@ -435,3 +435,13 @@ def test_domain_model_invariants():
         reason="invalid_quantity",
     )
     assert rejected.quantity == Decimal("0")
+
+
+def test_overselling_existing_long_rejects_insufficient_position():
+    b = BrokerSimulator(_inst(), ZERO, get_calendar("BVMF"), Money(Decimal("1000"), "BRL"))
+    b.submit_market_order(OrderSide.BUY, Decimal("5"), Decimal("10"), _ts(2))
+    o = b.submit_market_order(OrderSide.SELL, Decimal("6"), Decimal("10"), _ts(3))
+    assert o.status is OrderStatus.REJECTED and o.reason == "insufficient_position"
+    assert b.position is not None and b.position.quantity == Decimal("5")
+    assert b.cash == Money(Decimal("950"), "BRL")
+    assert b.fills[0].side is OrderSide.BUY and len(b.fills) == 1

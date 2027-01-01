@@ -9,12 +9,12 @@ explicit timestamp of each order.
 
 Rejection precedence (status ``REJECTED``, state unchanged, order still
 appended to ``orders``): ``invalid_quantity``, ``invalid_price``,
-``outside_session``, ``insufficient_position``, ``insufficient_cash``.
-A naive timestamp is a programming error and raises :class:`DomainError`
-instead of producing an order. Per the pinned Task 17 requirement, selling
-while flat on a non-shortable instrument is reported as
-``insufficient_position`` (a zero long position cannot cover the sale);
-shortability is enforced by never allowing a short position to be opened.
+``outside_session``, ``not_shortable``, ``insufficient_position``,
+``insufficient_cash``. A naive timestamp is a programming error and raises
+:class:`DomainError` instead of producing an order. A flat/zero-position SELL
+on a non-shortable instrument rejects as ``not_shortable``;
+``insufficient_position`` is reserved for reducing/closing beyond the held
+quantity (SELL above a long position or BUY above a short position).
 """
 
 from __future__ import annotations
@@ -222,9 +222,7 @@ class BrokerSimulator:
                 return "insufficient_position"
             return None
         if pos_qty == 0 and not self._instrument.spec.shortable:
-            # Pinned Task 17 test: a flat sell on a non-shortable instrument is
-            # reported as insufficient_position (zero long quantity to sell).
-            return "insufficient_position"
+            return "not_shortable"
         return self._short_margin_rejection_reason(quantity, fill_price, cash_costs)
 
     def _short_margin_rejection_reason(
