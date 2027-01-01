@@ -1,0 +1,559 @@
+"""Deterministic simulated broker for backtesting and paper trading.
+
+All accounting uses exact :class:`~decimal.Decimal` arithmetic quantized to 8
+decimal places with ``ROUND_HALF_UP``. Slippage is embedded in the fill price
+via :func:`marketlab.backtest.costs.apply_slippage`; only cash costs
+(commission plus exchange fees) move cash. No real order execution occurs and
+no price is ever fabricated: the caller supplies the reference price and the
+explicit timestamp of each order.
+
+Rejection precedence (status ``REJECTED``, state unchanged, order still
+appended to ``orders``): ``invalid_quantity``, ``invalid_price``,
+``outside_session``, ``insufficient_position``, ``insufficient_cash``.
+A naive timestamp is a programming error and raises :class:`DomainError`
+instead of producing an order. Per the pinned Task 17 requirement, selling
+while flat on a non-shortable instrument is reported as
+``insufficient_position`` (a zero long position cannot cover the sale);
+shortability is enforced by never allowing a short position to be opened.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
+
+from marketlab.backtest.costs import CostModel, apply_slippage, calculate_costs
+from marketlab.domain.errors import CurrencyMismatchError, DomainError
+from marketlab.domain.execution import (
+    CostBreakdown,
+    EquityPoint,
+    Fill,
+    Order,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    SimulatedPosition,
+    Trade,
+)
+from marketlab.domain.instruments import Instrument
+from marketlab.domain.market_data import CorporateAction, CorporateActionType
+from marketlab.domain.money import Money
+from marketlab.domain.sessions import SessionCalendar
+
+_QUANTUM = Decimal("0.00000001")
+
+
+def _quantize(value: Decimal) -> Decimal:
+    return value.quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+
+
+def _require_aware_utc(timestamp: datetime) -> datetime:
+    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+        raise DomainError("timestamp must be timezone-aware")
+    return timestamp.astimezone(UTC)
+
+
+class BrokerSimulator:
+    """Single-instrument simulated broker with cash and one net position."""
+
+    def __init__(
+        self,
+        instrument: Instrument,
+        cost_model: CostModel,
+        calendar: SessionCalendar,
+        initial_cash: Money,
+    ) -> None:
+        if initial_cash.currency != instrument.quote_currency:
+            raise CurrencyMismatchError(
+                f"initial cash currency {initial_cash.currency} does not match "
+                f"instrument quote currency {instrument.quote_currency}"
+            )
+        if not initial_cash.amount.is_finite() or initial_cash.amount < 0:
+            raise DomainError(
+                f"initial cash must be finite and non-negative, got {initial_cash.amount!r}"
+            )
+        self._instrument = instrument
+        self._cost_model = cost_model
+        self._calendar = calendar
+        self._quote_currency = instrument.quote_currency
+        self._cash = Money(_quantize(initial_cash.amount), self._quote_currency)
+        self._position: SimulatedPosition | None = None
+        self._orders: list[Order] = []
+        self._fills: list[Fill] = []
+        self._trades: list[Trade] = []
+
+    @property
+    def cash(self) -> Money:
+        """Current cash balance in the instrument's quote currency."""
+        return self._cash
+
+    @property
+    def position(self) -> SimulatedPosition | None:
+        """Open net position, or ``None`` when flat."""
+        return self._position
+
+    @property
+    def orders(self) -> list[Order]:
+        """All orders submitted so far, including rejected ones, in order."""
+        return list(self._orders)
+
+    @property
+    def fills(self) -> list[Fill]:
+        """All confirmed fills in chronological submission order."""
+        return list(self._fills)
+
+    @property
+    def trades(self) -> list[Trade]:
+        """All completed round-trip trades in chronological order."""
+        return list(self._trades)
+
+    def submit_market_order(
+        self,
+        side: OrderSide,
+        quantity: Decimal,
+        reference_price: Decimal,
+        timestamp: datetime,
+        reason: str | None = None,
+        client_tag: str | None = None,
+        stop_loss: Decimal | None = None,
+        take_profit: Decimal | None = None,
+    ) -> Order:
+        """Submit and immediately attempt to fill a market order."""
+        ts = _require_aware_utc(timestamp)
+        order_id = str(uuid.uuid4())
+        rejection = self._pre_fill_rejection_reason(
+            quantity, reference_price, ts, stop_loss, take_profit
+        )
+        if rejection is not None:
+            return self._record_rejection(
+                order_id=order_id,
+                side=side,
+                quantity=quantity,
+                timestamp=ts,
+                order_type=OrderType.MARKET,
+                reason=rejection,
+                client_tag=client_tag,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+            )
+        try:
+            fill_price = apply_slippage(reference_price, side, self._cost_model)
+        except ValueError:
+            return self._record_rejection(
+                order_id=order_id,
+                side=side,
+                quantity=quantity,
+                timestamp=ts,
+                order_type=OrderType.MARKET,
+                reason="invalid_price",
+                client_tag=client_tag,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+            )
+        notional = self._money(quantity * fill_price)
+        costs = calculate_costs(notional, self._cost_model)
+        rejection = self._post_fill_rejection_reason(
+            side, quantity, fill_price, notional, costs.cash_costs
+        )
+        if rejection is not None:
+            return self._record_rejection(
+                order_id=order_id,
+                side=side,
+                quantity=quantity,
+                timestamp=ts,
+                order_type=OrderType.MARKET,
+                reason=rejection,
+                client_tag=client_tag,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+            )
+        return self._execute_order(
+            order_id=order_id,
+            side=side,
+            quantity=quantity,
+            fill_price=fill_price,
+            notional=notional,
+            costs=costs,
+            timestamp=ts,
+            order_type=OrderType.MARKET,
+            reason=reason,
+            client_tag=client_tag,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+        )
+
+    def _pre_fill_rejection_reason(
+        self,
+        quantity: Decimal,
+        reference_price: Decimal,
+        timestamp: datetime,
+        stop_loss: Decimal | None,
+        take_profit: Decimal | None,
+    ) -> str | None:
+        if not quantity.is_finite() or quantity <= 0:
+            return "invalid_quantity"
+        if not reference_price.is_finite() or reference_price <= 0:
+            return "invalid_price"
+        for stop in (stop_loss, take_profit):
+            if stop is not None and (not stop.is_finite() or stop <= 0):
+                return "invalid_price"
+        if not self._calendar.is_open_at(timestamp):
+            return "outside_session"
+        return None
+
+    def _post_fill_rejection_reason(
+        self,
+        side: OrderSide,
+        quantity: Decimal,
+        fill_price: Decimal,
+        notional: Money,
+        cash_costs: Money,
+    ) -> str | None:
+        pos_qty = self._position.quantity if self._position is not None else Decimal("0")
+        if side is OrderSide.BUY:
+            if pos_qty < 0 and quantity > -pos_qty:
+                return "insufficient_position"
+            if (notional + cash_costs).amount > self._cash.amount:
+                return "insufficient_cash"
+            return None
+        if pos_qty > 0:
+            if quantity > pos_qty:
+                return "insufficient_position"
+            return None
+        if pos_qty == 0 and not self._instrument.spec.shortable:
+            # Pinned Task 17 test: a flat sell on a non-shortable instrument is
+            # reported as insufficient_position (zero long quantity to sell).
+            return "insufficient_position"
+        return self._short_margin_rejection_reason(quantity, fill_price, cash_costs)
+
+    def _short_margin_rejection_reason(
+        self, quantity: Decimal, fill_price: Decimal, cash_costs: Money
+    ) -> str | None:
+        margin = self._instrument.spec.margin_requirement
+        if margin is None:
+            raise DomainError(
+                f"shortable instrument {self._instrument.id} requires margin_requirement"
+            )
+        required = self._money(_quantize(quantity * fill_price * margin)) + cash_costs
+        if required.amount > self._cash.amount:
+            return "insufficient_cash"
+        return None
+
+    def _record_rejection(
+        self,
+        *,
+        order_id: str,
+        side: OrderSide,
+        quantity: Decimal,
+        timestamp: datetime,
+        order_type: OrderType,
+        reason: str,
+        client_tag: str | None,
+        stop_loss: Decimal | None,
+        take_profit: Decimal | None,
+    ) -> Order:
+        order = Order(
+            order_id=order_id,
+            instrument_id=self._instrument.id,
+            side=side,
+            quantity=quantity,
+            order_type=order_type,
+            created_at=timestamp,
+            status=OrderStatus.REJECTED,
+            reason=reason,
+            client_tag=client_tag,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+        )
+        self._orders.append(order)
+        return order
+
+    def _execute_order(
+        self,
+        *,
+        order_id: str,
+        side: OrderSide,
+        quantity: Decimal,
+        fill_price: Decimal,
+        notional: Money,
+        costs: CostBreakdown,
+        timestamp: datetime,
+        order_type: OrderType,
+        reason: str | None,
+        client_tag: str | None,
+        stop_loss: Decimal | None,
+        take_profit: Decimal | None,
+    ) -> Order:
+        fill = Fill(
+            order_id=order_id,
+            instrument_id=self._instrument.id,
+            side=side,
+            quantity=quantity,
+            price=fill_price,
+            timestamp=timestamp,
+            costs=costs,
+        )
+        self._apply_fill(
+            fill,
+            notional_amount=notional.amount,
+            reason=reason,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+        )
+        order = Order(
+            order_id=order_id,
+            instrument_id=self._instrument.id,
+            side=side,
+            quantity=quantity,
+            order_type=order_type,
+            created_at=timestamp,
+            status=OrderStatus.FILLED,
+            filled_quantity=quantity,
+            avg_fill_price=fill_price,
+            reason=reason,
+            client_tag=client_tag,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+        )
+        self._orders.append(order)
+        self._fills.append(fill)
+        return order
+
+    def _money(self, amount: Decimal) -> Money:
+        return Money(_quantize(amount), self._quote_currency)
+
+    def _apply_fill(
+        self,
+        fill: Fill,
+        *,
+        notional_amount: Decimal,
+        reason: str | None,
+        stop_loss: Decimal | None,
+        take_profit: Decimal | None,
+    ) -> None:
+        cash_costs_amount = fill.costs.cash_costs.amount
+        pos = self._position
+        if fill.side is OrderSide.BUY:
+            if pos is not None and pos.quantity < 0:
+                self._cover_short(fill, pos, notional_amount, cash_costs_amount, reason)
+            else:
+                self._open_or_add_long(
+                    fill, pos, notional_amount, cash_costs_amount, reason, stop_loss, take_profit
+                )
+        elif pos is not None and pos.quantity > 0:
+            self._close_long(fill, pos, notional_amount, cash_costs_amount, reason)
+        else:
+            self._open_or_add_short(
+                fill, pos, notional_amount, cash_costs_amount, reason, stop_loss, take_profit
+            )
+
+    def _open_or_add_long(
+        self,
+        fill: Fill,
+        pos: SimulatedPosition | None,
+        notional_amount: Decimal,
+        cash_costs_amount: Decimal,
+        reason: str | None,
+        stop_loss: Decimal | None,
+        take_profit: Decimal | None,
+    ) -> None:
+        self._cash = self._money(self._cash.amount - notional_amount - cash_costs_amount)
+        if pos is None:
+            self._position = SimulatedPosition(
+                instrument_id=self._instrument.id,
+                quantity=fill.quantity,
+                avg_price=fill.price,
+                entry_time=fill.timestamp,
+                entry_reason=reason,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+                entry_costs=fill.costs.cash_costs,
+            )
+            return
+        new_quantity = pos.quantity + fill.quantity
+        new_avg = _quantize(
+            (pos.quantity * pos.avg_price + fill.quantity * fill.price) / new_quantity
+        )
+        self._position = pos.model_copy(
+            update={
+                "quantity": new_quantity,
+                "avg_price": new_avg,
+                "entry_costs": self._money(pos.entry_costs.amount + cash_costs_amount),
+            }
+        )
+
+    def _open_or_add_short(
+        self,
+        fill: Fill,
+        pos: SimulatedPosition | None,
+        notional_amount: Decimal,
+        cash_costs_amount: Decimal,
+        reason: str | None,
+        stop_loss: Decimal | None,
+        take_profit: Decimal | None,
+    ) -> None:
+        self._cash = self._money(self._cash.amount + notional_amount - cash_costs_amount)
+        if pos is None:
+            self._position = SimulatedPosition(
+                instrument_id=self._instrument.id,
+                quantity=-fill.quantity,
+                avg_price=fill.price,
+                entry_time=fill.timestamp,
+                entry_reason=reason,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+                entry_costs=fill.costs.cash_costs,
+            )
+            return
+        old_abs = -pos.quantity
+        new_abs = old_abs + fill.quantity
+        new_avg = _quantize((old_abs * pos.avg_price + fill.quantity * fill.price) / new_abs)
+        self._position = pos.model_copy(
+            update={
+                "quantity": -new_abs,
+                "avg_price": new_avg,
+                "entry_costs": self._money(pos.entry_costs.amount + cash_costs_amount),
+            }
+        )
+
+    def _close_long(
+        self,
+        fill: Fill,
+        pos: SimulatedPosition,
+        notional_amount: Decimal,
+        cash_costs_amount: Decimal,
+        reason: str | None,
+    ) -> None:
+        before = pos.quantity
+        closed = fill.quantity
+        gross = _quantize((fill.price - pos.avg_price) * closed)
+        attributed = _quantize(pos.entry_costs.amount * closed / before)
+        trade_costs = _quantize(attributed + cash_costs_amount)
+        self._cash = self._money(self._cash.amount + notional_amount - cash_costs_amount)
+        remaining = before - closed
+        if remaining == 0:
+            self._position = None
+        else:
+            self._position = pos.model_copy(
+                update={
+                    "quantity": remaining,
+                    "entry_costs": self._money(pos.entry_costs.amount - attributed),
+                }
+            )
+        self._trades.append(
+            Trade(
+                instrument_id=self._instrument.id,
+                side=OrderSide.BUY,
+                entry_time=pos.entry_time,
+                exit_time=fill.timestamp,
+                entry_price=pos.avg_price,
+                exit_price=fill.price,
+                quantity=closed,
+                gross_pnl=self._money(gross),
+                costs=self._money(trade_costs),
+                pnl=self._money(gross - trade_costs),
+                entry_reason=pos.entry_reason,
+                exit_reason=reason,
+            )
+        )
+
+    def _cover_short(
+        self,
+        fill: Fill,
+        pos: SimulatedPosition,
+        notional_amount: Decimal,
+        cash_costs_amount: Decimal,
+        reason: str | None,
+    ) -> None:
+        before_abs = -pos.quantity
+        covered = fill.quantity
+        gross = _quantize((pos.avg_price - fill.price) * covered)
+        attributed = _quantize(pos.entry_costs.amount * covered / before_abs)
+        trade_costs = _quantize(attributed + cash_costs_amount)
+        self._cash = self._money(self._cash.amount - notional_amount - cash_costs_amount)
+        remaining = pos.quantity + covered
+        if remaining == 0:
+            self._position = None
+        else:
+            self._position = pos.model_copy(
+                update={
+                    "quantity": remaining,
+                    "entry_costs": self._money(pos.entry_costs.amount - attributed),
+                }
+            )
+        self._trades.append(
+            Trade(
+                instrument_id=self._instrument.id,
+                side=OrderSide.SELL,
+                entry_time=pos.entry_time,
+                exit_time=fill.timestamp,
+                entry_price=pos.avg_price,
+                exit_price=fill.price,
+                quantity=covered,
+                gross_pnl=self._money(gross),
+                costs=self._money(trade_costs),
+                pnl=self._money(gross - trade_costs),
+                entry_reason=pos.entry_reason,
+                exit_reason=reason,
+            )
+        )
+
+    def apply_corporate_action(self, action: CorporateAction) -> None:
+        """Apply a dividend or split to an open position.
+
+        Actions targeting another instrument raise :class:`DomainError`.
+        Dividend currency must match the instrument quote currency. When flat
+        the action is validated but leaves state unchanged; no trade is
+        recorded for dividends.
+        """
+        if action.instrument_id != self._instrument.id:
+            raise DomainError(
+                f"corporate action {action.id} targets {action.instrument_id}, "
+                f"expected {self._instrument.id}"
+            )
+        if action.action_type is CorporateActionType.DIVIDEND:
+            if action.currency != self._quote_currency:
+                raise CurrencyMismatchError(
+                    f"dividend currency {action.currency} does not match quote currency "
+                    f"{self._quote_currency}"
+                )
+            if self._position is None:
+                return
+            delta = _quantize(self._position.quantity * action.value)
+            self._cash = self._money(self._cash.amount + delta)
+            return
+        if action.action_type is CorporateActionType.SPLIT:
+            if self._position is None:
+                return
+            ratio = action.value
+            pos = self._position
+            update: dict[str, object] = {
+                "quantity": _quantize(pos.quantity * ratio),
+                "avg_price": _quantize(pos.avg_price / ratio),
+            }
+            if pos.stop_loss is not None:
+                update["stop_loss"] = _quantize(pos.stop_loss / ratio)
+            if pos.take_profit is not None:
+                update["take_profit"] = _quantize(pos.take_profit / ratio)
+            self._position = pos.model_copy(update=update)
+            return
+        raise DomainError(f"unsupported corporate action type {action.action_type!r}")
+
+    def mark_to_market(self, close: Decimal, timestamp: datetime) -> EquityPoint:
+        """Return a mark-to-market equity snapshot; no state is mutated."""
+        ts = _require_aware_utc(timestamp)
+        if not close.is_finite() or close <= 0:
+            raise DomainError(f"mark price must be finite and positive, got {close!r}")
+        position_quantity = (
+            self._position.quantity if self._position is not None else Decimal("0")
+        )
+        market_value = self._money(position_quantity * close)
+        equity = self._cash + market_value
+        return EquityPoint(
+            timestamp=ts,
+            cash=self._cash,
+            position_quantity=position_quantity,
+            close=close,
+            equity=equity,
+        )
