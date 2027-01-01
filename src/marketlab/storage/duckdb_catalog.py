@@ -5,8 +5,9 @@ files, reads them with DuckDB (``read_parquet(..., filename=true,
 hive_partitioning=false)``), derives ``provider_id`` from the path segment
 after ``root`` and returns a pandas DataFrame ordered by ``open_time`` then
 ``provider_id``. Decimal columns stay exact :class:`~decimal.Decimal` objects
-via Arrow conversion, and ``open_time`` is a timezone-naive UTC pandas
-timestamp (from ``epoch_ms``) matching the stored epoch milliseconds.
+via Arrow conversion, and ``open_time`` is returned as a timezone-aware UTC
+pandas timestamp (``datetime64[us, UTC]``) matching the stored epoch
+milliseconds; the connection's session timezone is pinned to UTC.
 
 When no files match, an empty DataFrame with the expected columns is returned
 rather than raising, so callers can treat missing data uniformly.
@@ -37,7 +38,7 @@ _EMPTY_QUERY = """
 SELECT
     CAST(NULL AS VARCHAR) AS provider_id,
     CAST(NULL AS VARCHAR) AS instrument_id,
-    epoch_ms(CAST(NULL AS BIGINT)) AS open_time,
+    timezone('UTC', epoch_ms(CAST(NULL AS BIGINT))) AS open_time,
     CAST(NULL AS DECIMAL(28, 10)) AS open,
     CAST(NULL AS DECIMAL(28, 10)) AS high,
     CAST(NULL AS DECIMAL(28, 10)) AS low,
@@ -50,7 +51,7 @@ _BARS_QUERY = """
 SELECT
     split_part(split_part(filename, ?, 2), '/', 1) AS provider_id,
     instrument_id,
-    epoch_ms(open_time) AS open_time,
+    timezone('UTC', epoch_ms(open_time)) AS open_time,
     open,
     high,
     low,
@@ -87,6 +88,7 @@ class DuckDBCatalog:
 
         con = duckdb.connect(self._db_path)
         try:
+            con.execute("SET TimeZone = 'UTC'")
             if not files:
                 empty: pd.DataFrame = con.sql(_EMPTY_QUERY).to_arrow_table().to_pandas()
                 return empty

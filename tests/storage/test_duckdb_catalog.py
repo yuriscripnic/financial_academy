@@ -75,6 +75,8 @@ def test_query_bars_returns_rows_from_two_providers(tmp_path: Path):
     df = DuckDBCatalog().query_bars(tmp_path, "B3:PETR4", "1d", "raw")
 
     assert list(df.columns) == _COLUMNS
+    assert isinstance(df["open_time"].dtype, pd.DatetimeTZDtype)
+    assert str(df["open_time"].dtype.tz) == "UTC"
     assert df["provider_id"].tolist() == ["yahoo", "binance"]
     assert df["instrument_id"].tolist() == ["B3:PETR4", "B3:PETR4"]
     assert pd.to_datetime(df["open_time"], utc=True).tolist() == [
@@ -138,10 +140,14 @@ def test_query_bars_no_files_returns_empty_frame_with_columns(tmp_path: Path):
     df = catalog.query_bars(tmp_path, "B3:VALE3", "1d", "raw")
     assert df.empty
     assert list(df.columns) == _COLUMNS
+    assert isinstance(df["open_time"].dtype, pd.DatetimeTZDtype)
+    assert str(df["open_time"].dtype.tz) == "UTC"
 
     missing = catalog.query_bars(tmp_path / "missing", "B3:VALE3", "1d", "raw")
     assert missing.empty
     assert list(missing.columns) == _COLUMNS
+    assert isinstance(missing["open_time"].dtype, pd.DatetimeTZDtype)
+    assert str(missing["open_time"].dtype.tz) == "UTC"
 
 
 def test_query_bars_accepts_file_database_path(tmp_path: Path):

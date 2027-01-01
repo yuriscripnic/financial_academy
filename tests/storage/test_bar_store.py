@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -10,6 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+import marketlab.storage.bar_store as bar_store_module
 from marketlab.domain.errors import DomainError
 from marketlab.domain.market_data import (
     AdjustmentPolicy,
@@ -309,10 +312,34 @@ def test_read_rejects_naive_range_boundaries(tmp_path: Path):
         )
 
 
-def test_read_without_metadata_raises_domain_error(tmp_path: Path):
+def test_provenance_embedded_in_parquet_survives_meta_deletion(tmp_path: Path):
     store = ParquetBarStore(tmp_path)
-    store.write(_brief_series())
-    (tmp_path / "yahoo" / "B3" / "PETR4" / "1d" / "raw" / "meta.json").unlink()
+    original = _brief_series()
+    path = store.write(original)
+    table = pq.read_table(path)
+    assert b"marketlab.provenance" in (table.schema.metadata or {})
+    meta_path = path.parent / "meta.json"
+    assert meta_path.is_file()
+    meta_path.unlink()
+
+    got = store.read("yahoo", "B3:PETR4", Timeframe.D1, AdjustmentPolicy.RAW, _START, _END)
+    assert got is not None
+    assert got.provenance == original.provenance
+    assert got.bars[0].close == Decimal("10.5")
+
+
+def test_read_falls_back_to_meta_json_for_legacy_parquet(tmp_path: Path):
+    store = ParquetBarStore(tmp_path)
+    original = _brief_series()
+    path = store.write(original)
+    legacy = pq.read_table(path).replace_schema_metadata(None)
+    pq.write_table(legacy, path)
+
+    got = store.read("yahoo", "B3:PETR4", Timeframe.D1, AdjustmentPolicy.RAW, _START, _END)
+    assert got is not None
+    assert got.provenance == original.provenance
+
+    (path.parent / "meta.json").unlink()
     with pytest.raises(DomainError):
         store.read("yahoo", "B3:PETR4", Timeframe.D1, AdjustmentPolicy.RAW, _START, _END)
 
@@ -398,6 +425,62 @@ def test_write_overwrites_and_leaves_no_temp_files(tmp_path: Path):
     assert got.bars[0].close == Decimal("20.0")
     directory = tmp_path / "yahoo" / "B3" / "PETR4" / "1d" / "raw"
     assert sorted(path.name for path in directory.iterdir()) == ["bars.parquet", "meta.json"]
+
+
+def test_interleaved_concurrent_writes_use_unique_temps_and_stay_consistent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    store = ParquetBarStore(tmp_path)
+    real_write_table = bar_store_module.pq.write_table
+    barrier = threading.Barrier(2, timeout=5)
+    lock = threading.Lock()
+    temp_paths: list[Path] = []
+
+    def coordinated_write_table(table, where, *args, **kwargs):
+        with lock:
+            temp_paths.append(Path(where))
+        barrier.wait()
+        return real_write_table(table, where, *args, **kwargs)
+
+    monkeypatch.setattr(bar_store_module.pq, "write_table", coordinated_write_table)
+
+    def run(close: str, fetched_at: datetime) -> Path:
+        base = _series(bars=[_bar(close=close)], provider_id="yahoo")
+        series = base.model_copy(
+            update={"provenance": base.provenance.model_copy(update={"fetched_at": fetched_at})}
+        )
+        return store.write(series)
+
+    fetched_a = datetime(2024, 1, 3, 13, 1, tzinfo=UTC)
+    fetched_b = datetime(2024, 1, 3, 13, 2, tzinfo=UTC)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [
+            future.result(timeout=10)
+            for future in (
+                pool.submit(run, "10.5", fetched_a),
+                pool.submit(run, "20.5", fetched_b),
+            )
+        ]
+
+    assert results[0] == results[1]
+    assert len(temp_paths) == 2
+    assert len(set(temp_paths)) == 2
+    assert all(path.parent == results[0].parent for path in temp_paths)
+    assert all(path.name != "bars.parquet" and path.name != "meta.json" for path in temp_paths)
+
+    got = store.read("yahoo", "B3:PETR4", Timeframe.D1, AdjustmentPolicy.RAW, _START, _END)
+    assert got is not None
+    expected_fetched = {Decimal("10.5"): fetched_a, Decimal("20.5"): fetched_b}
+    assert got.bars[0].close in expected_fetched
+    assert got.provenance.fetched_at == expected_fetched[got.bars[0].close]
+
+    # Delete the compatibility meta.json and confirm the embedded provenance matches.
+    (results[0].parent / "meta.json").unlink()
+    reloaded = store.read("yahoo", "B3:PETR4", Timeframe.D1, AdjustmentPolicy.RAW, _START, _END)
+    assert reloaded is not None
+    assert reloaded.provenance == got.provenance
+    assert reloaded.bars == got.bars
+    assert sorted(path.name for path in results[0].parent.iterdir()) == ["bars.parquet"]
 
 
 

@@ -2,7 +2,15 @@
 
 Layout:
 ``<root>/<provider_id>/<namespace>/<symbol>/<timeframe>/<adjustment>/bars.parquet``
-with ``meta.json`` alongside holding the :class:`DataProvenance` JSON.
+with ``meta.json`` alongside holding a compatibility copy of the
+:class:`DataProvenance` JSON.
+
+Provenance is embedded in the Parquet schema metadata under the
+``marketlab.provenance`` key, so the single atomic ``os.replace`` of the
+Parquet file publishes bars and provenance together. ``meta.json`` is written
+best-effort as a compatibility copy; reads prefer the embedded metadata. Each
+write uses unique temporary files in the target directory, so concurrent
+writers to the same key do not collide.
 
 Prices and volumes are stored as ``decimal128(28, 10)``. Values that cannot be
 represented exactly (non-finite, more than 10 fractional digits, or absolute
@@ -18,6 +26,8 @@ no bars, an empty ``BarSeries`` is returned with the stored provenance and a
 
 from __future__ import annotations
 
+import os
+import tempfile
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -41,6 +51,14 @@ _MAX_ABS_DECIMAL = Decimal(10) ** 18
 _DECIMAL_FIELDS = ("open", "high", "low", "close", "volume")
 _PARQUET_NAME = "bars.parquet"
 _META_NAME = "meta.json"
+_PROVENANCE_METADATA_KEY = b"marketlab.provenance"
+
+
+def _make_temp_path(directory: Path, name: str) -> Path:
+    """Create a unique temporary file path in ``directory``."""
+    fd, raw_path = tempfile.mkstemp(dir=directory, prefix=f".{name}.", suffix=".tmp")
+    os.close(fd)
+    return Path(raw_path)
 
 
 def parse_instrument_id(instrument_id: str) -> tuple[str, str]:
@@ -150,6 +168,7 @@ class ParquetBarStore:
             for field in _DECIMAL_FIELDS:
                 columns[field].append(_to_storage_decimal(getattr(bar, field), field))
 
+        provenance_json = series.provenance.model_dump_json()
         table = pa.table(
             {
                 "open_time": pa.array(
@@ -164,21 +183,32 @@ class ParquetBarStore:
                 ),
                 "timeframe": pa.array([bar.timeframe.value for bar in bars], type=pa.string()),
             }
+        ).replace_schema_metadata(
+            {_PROVENANCE_METADATA_KEY: provenance_json.encode("utf-8")}
         )
 
         directory.mkdir(parents=True, exist_ok=True)
         parquet_path = directory / _PARQUET_NAME
         meta_path = directory / _META_NAME
-        tmp_parquet = directory / f"{_PARQUET_NAME}.tmp"
-        tmp_meta = directory / f"{_META_NAME}.tmp"
+
+        tmp_parquet = _make_temp_path(directory, _PARQUET_NAME)
         try:
             pq.write_table(table, tmp_parquet)
-            tmp_meta.write_text(series.provenance.model_dump_json(), encoding="utf-8")
             tmp_parquet.replace(parquet_path)
-            tmp_meta.replace(meta_path)
         finally:
-            for leftover in (tmp_parquet, tmp_meta):
-                leftover.unlink(missing_ok=True)
+            tmp_parquet.unlink(missing_ok=True)
+
+        tmp_meta: Path | None = None
+        try:
+            tmp_meta = _make_temp_path(directory, _META_NAME)
+            tmp_meta.write_text(provenance_json, encoding="utf-8")
+            tmp_meta.replace(meta_path)
+        except OSError:
+            # meta.json is a compatibility copy; provenance is embedded in Parquet.
+            pass
+        finally:
+            if tmp_meta is not None:
+                tmp_meta.unlink(missing_ok=True)
         return parquet_path
 
     def read(
@@ -196,13 +226,20 @@ class ParquetBarStore:
         if not parquet_path.is_file():
             return None
         meta_path = directory / _META_NAME
-        if not meta_path.is_file():
-            raise DomainError(f"bar store metadata missing at {meta_path}")
-        provenance = DataProvenance.model_validate_json(meta_path.read_text(encoding="utf-8"))
         start_utc = _require_aware_utc(start, "start")
         end_utc = _require_aware_utc(end, "end")
 
         table = pq.read_table(parquet_path)
+        schema_metadata = table.schema.metadata or {}
+        raw_provenance = schema_metadata.get(_PROVENANCE_METADATA_KEY)
+        if raw_provenance is not None:
+            provenance = DataProvenance.model_validate_json(raw_provenance.decode("utf-8"))
+        elif meta_path.is_file():
+            provenance = DataProvenance.model_validate_json(
+                meta_path.read_text(encoding="utf-8")
+            )
+        else:
+            raise DomainError(f"bar store provenance missing for {parquet_path}")
         bars: list[Bar] = []
         for row in table.to_pylist():
             open_time = _from_epoch_ms(row["open_time"])
