@@ -139,6 +139,35 @@ class BrokerSimulator:
             take_profit=take_profit,
         )
 
+    def record_rejection(
+        self,
+        side: OrderSide,
+        quantity: Decimal,
+        timestamp: datetime,
+        reason: str,
+    ) -> Order:
+        """Append an informational REJECTED order without changing broker state.
+
+        Execution layers use this to make a strategy-level or risk-guard
+        rejection auditable in ``orders``. The timestamp must be
+        timezone-aware; ``quantity`` is preserved verbatim for audit and may be
+        zero when no size was computed (``Order`` permits any quantity for a
+        ``REJECTED`` order).
+        """
+        ts = _require_aware_utc(timestamp)
+        order = Order(
+            order_id=str(uuid.uuid4()),
+            instrument_id=self._instrument.id,
+            side=side,
+            quantity=quantity,
+            order_type=OrderType.MARKET,
+            created_at=ts,
+            status=OrderStatus.REJECTED,
+            reason=reason,
+        )
+        self._orders.append(order)
+        return order
+
     def place_limit_order(
         self,
         side: OrderSide,
