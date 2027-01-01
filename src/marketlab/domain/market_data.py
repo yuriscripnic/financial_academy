@@ -174,15 +174,6 @@ class BarSeries(BaseModel):
     def _check_instrument_id(cls, value: str) -> str:
         return _validate_instrument_id(value)
 
-    def __setattr__(self, name: str, value: object) -> None:
-        # ``bars`` may be replaced (and, when stored as a list, edited) so a
-        # caller can pass a modified copy of a series; every other field stays
-        # frozen. Engines still validate and copy the sequence they receive.
-        if name == "bars" and isinstance(value, list | tuple):
-            object.__setattr__(self, name, list(value))
-            return
-        super().__setattr__(name, value)
-
 
 class Quote(BaseModel):
     """A latest-price quote with provider and delay metadata."""

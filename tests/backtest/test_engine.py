@@ -58,6 +58,10 @@ def _bars(rows):
                        delay_status=DelayStatus.END_OF_DAY, adjustment=AdjustmentPolicy.RAW)
     return BarSeries(instrument_id="B3:X", timeframe=Timeframe.D1, bars=out, provenance=p)
 
+def _with_bars(src, bars):
+    return BarSeries(instrument_id=src.instrument_id, timeframe=src.timeframe,
+                     bars=tuple(bars), provenance=src.provenance)
+
 ROWS = [(10, 11, 9.5, 11), (12, 13, 11.5, 13), (14, 15, 13.5, 15), (16, 17, 15.5, 17)]
 CFG = BacktestConfig(initial_cash=Money(Decimal("1000"), "BRL"),
                      risk=RiskConfig(sizing_rule=SizingRule.FIXED_CASH, sizing_value=Decimal("120")))
@@ -89,14 +93,15 @@ def test_corporate_action_during_holding_and_input_validation():
     assert float(res.equity_curve[2].equity.amount) == 1040.0
     assert float(res.equity_curve[-1].equity.amount) == 1050.0          # 880 cash + 10 dividend + 160 exit proceeds
     assert res.trades[0].pnl == Money(Decimal("40"), "BRL")             # dividends are cash, not trade P&L
-    bad = _bars(ROWS); bad.bars = list(reversed(bad.bars))
+    src = _bars(ROWS)
+    bad = _with_bars(src, reversed(src.bars))
     with pytest.raises(DomainError):
         run_backtest(INST, bad, Scripted(P()), SCHED, get_calendar("BVMF"), CFG)
-    low_bad = _bars(ROWS); low_bad.bars = low_bad.bars[:1]
-    low_bad.bars[0] = low_bad.bars[0].model_copy(update={"high": Decimal("1")})  # high < open
+    low_bar = src.bars[0].model_copy(update={"high": Decimal("1")})  # high < open
+    low_bad = _with_bars(src, (low_bar,))
     with pytest.raises(DataQualityError):
         run_backtest(INST, low_bad, Scripted(P()), SCHED, get_calendar("BVMF"), CFG)
-    empty = _bars(ROWS); empty.bars = []
+    empty = _with_bars(src, ())
     with pytest.raises(InsufficientDataError):
         run_backtest(INST, empty, Scripted(P()), SCHED, get_calendar("BVMF"), CFG)
 
