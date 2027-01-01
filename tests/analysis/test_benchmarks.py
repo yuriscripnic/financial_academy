@@ -1,5 +1,5 @@
 # ruff: noqa: UP017, I001, E401  # brief test verbatim
-from datetime import UTC, date, datetime, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pandas as pd
@@ -89,12 +89,15 @@ def test_cutoff_uses_timestamp_utc_date_not_local_date():
 
 
 def test_non_utc_aware_timestamps_are_converted_to_utc_index():
-    sao_paulo = datetime(2024, 1, 3, 22, 0).astimezone(UTC)
+    sao_paulo = datetime(
+        2024, 1, 3, 22, 0, tzinfo=timezone(timedelta(hours=-3))
+    )
+    expected_utc = datetime(2024, 1, 4, 1, 0, tzinfo=UTC)
     ts = [sao_paulo]
     pts = [MacroSeriesPoint(date=date(2024, 1, 3), value=Decimal("0.05"))]
     s = cdi_equity_curve(pts, ts)
     assert str(s.index.tz) == "UTC"
-    assert s.index[0] == pd.Timestamp(sao_paulo)
+    assert s.index[0] == pd.Timestamp(expected_utc)
     # UTC date is 2024-01-04, so the Jan 3 point is strictly before it.
     assert s.iloc[0] == pytest.approx(100.05)
 

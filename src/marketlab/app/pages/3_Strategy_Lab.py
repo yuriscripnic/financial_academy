@@ -320,6 +320,13 @@ def _handle_run(
     max_drawdown: float,
     allow_short: bool,
 ) -> None:
+    for key in (
+        "last_backtest_report",
+        "last_backtest_benchmark_series",
+        "last_backtest_context",
+        "last_review_packet",
+    ):
+        st.session_state.pop(key, None)
     instrument_id = instrument_id.strip()
     if not instrument_id:
         st.error("Informe o identificador do instrumento (ex.: B3:PETR4).")
@@ -435,7 +442,6 @@ def _handle_run(
         "calendar": calendar,
         "config": config,
     }
-    st.session_state.pop("last_review_packet", None)
 
 
 def main() -> None:
@@ -607,6 +613,7 @@ def main() -> None:
             httpx.HTTPError,
             KeyError,
         ) as exc:
+            st.session_state.pop("last_review_packet", None)
             st.error(f"Não foi possível gerar a revisão do backtest: {exc}")
         else:
             st.session_state["last_review_packet"] = packet
@@ -614,6 +621,7 @@ def main() -> None:
     if request_robustness:
         context = st.session_state.get("last_backtest_context")
         if context is None:
+            st.session_state.pop("last_review_packet", None)
             st.error(
                 "Não há contexto de backtest armazenado para analisar a robustez; "
                 "execute o backtest novamente."
@@ -636,6 +644,7 @@ def main() -> None:
                 httpx.HTTPError,
                 KeyError,
             ) as exc:
+                st.session_state.pop("last_review_packet", None)
                 st.error(f"Não foi possível analisar a robustez: {exc}")
             else:
                 st.session_state["last_review_packet"] = packet

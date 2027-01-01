@@ -36,6 +36,7 @@ from marketlab.domain.market_data import (
 from marketlab.domain.money import Money
 from marketlab.domain.risk import RiskConfig, SizingRule
 from marketlab.domain.sessions import get_calendar
+from marketlab.mentor.diagnostics import review_backtest
 from marketlab.ports.market_data import (
     DataUnavailableError,
     MacroSeries,
@@ -567,3 +568,53 @@ def test_strategy_lab_cdi_failure_warns_and_runs_without_benchmark(monkeypatch):
     assert any(
         "benchmark CDI" in warning.value for warning in at.warning
     )
+
+
+def test_strategy_lab_failed_run_clears_stale_report_and_packet(monkeypatch):
+    _no_network(monkeypatch)
+    report, benchmark = _stored_report()
+    at = AppTest.from_file(str(PAGES / "3_Strategy_Lab.py"), default_timeout=15)
+    at.session_state["last_backtest_report"] = report
+    at.session_state["last_backtest_benchmark_series"] = benchmark
+    at.session_state["last_backtest_context"] = _stored_context()
+    at.session_state["last_review_packet"] = review_backtest(report)
+    at.run()
+    headers = [subheader.value for subheader in at.subheader]
+    assert "Métricas" in headers
+    assert "Revisão pedagógica" in headers
+
+    next(w for w in at.date_input if w.key == "sl_start").set_value(date(2024, 2, 1))
+    next(w for w in at.date_input if w.key == "sl_end").set_value(date(2024, 1, 1))
+    _button(at, "Executar backtest").click().run()
+    assert not at.exception
+    assert len(at.error) >= 1
+    for key in (
+        "last_backtest_report",
+        "last_backtest_benchmark_series",
+        "last_backtest_context",
+        "last_review_packet",
+    ):
+        assert key not in at.session_state
+    headers = [subheader.value for subheader in at.subheader]
+    assert "Métricas" not in headers
+    assert "Revisão pedagógica" not in headers
+    assert any("Executar backtest" in info.value for info in at.info)
+
+
+def test_strategy_lab_failed_robustness_clears_stale_packet(monkeypatch):
+    _no_network(monkeypatch)
+    report, benchmark = _stored_report()
+    context = _stored_context()
+    context["bars"] = context["bars"].model_copy(update={"bars": ()})
+    at = AppTest.from_file(str(PAGES / "3_Strategy_Lab.py"), default_timeout=15)
+    at.session_state["last_backtest_report"] = report
+    at.session_state["last_backtest_benchmark_series"] = benchmark
+    at.session_state["last_backtest_context"] = context
+    at.session_state["last_review_packet"] = review_backtest(report)
+    at.run()
+    _button(at, "Analisar robustez").click().run()
+    assert not at.exception
+    assert len(at.error) >= 1
+    assert "last_review_packet" not in at.session_state
+    headers = [subheader.value for subheader in at.subheader]
+    assert "Revisão pedagógica" not in headers
