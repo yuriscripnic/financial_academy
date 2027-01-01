@@ -263,7 +263,8 @@ def test_guard_check_order_and_zero_equity_bases():
     assert g2.approve_entry(OrderSide.BUY, Decimal("10"), equity=Money(Decimal("250"), "BRL"),
                             price=Decimal("10"), instrument=_inst(), peak_equity=peak,
                             day_start_equity=peak).reason == "max_drawdown_halt"
-    # zero peak / day-start equity skip their respective halt checks
+    # zero peak skips the drawdown check; positive equity sits above the zero
+    # day-start threshold (0 * 0.95 = 0)
     g3 = RiskGuard(RiskConfig(max_drawdown=Decimal("0.2"), max_daily_loss=Decimal("0.05")))
     zero = Money(Decimal("0"), "BRL")
     assert g3.approve_entry(OrderSide.BUY, Decimal("10"), equity=Money(Decimal("100"), "BRL"),
@@ -276,3 +277,45 @@ def test_guard_check_order_and_zero_equity_bases():
     assert g4.approve_entry(OrderSide.BUY, Decimal("0"), equity=Money(Decimal("500"), "BRL"),
                             price=Decimal("10"), instrument=_inst(), peak_equity=peak,
                             day_start_equity=peak).reason == "max_drawdown_halt"
+
+
+def test_guard_resize_fails_closed_on_zero_or_negative_equity():
+    g = RiskGuard(RiskConfig(max_position_weight=Decimal("0.5")))
+    for equity in (Decimal("0"), Decimal("-100")):
+        d = g.approve_entry(OrderSide.BUY, Decimal("100"), equity=Money(equity, "BRL"),
+                            price=Decimal("10"), instrument=_inst(),
+                            peak_equity=Money(Decimal("1000"), "BRL"),
+                            day_start_equity=Money(Decimal("1000"), "BRL"))
+        assert d == RiskDecision(allowed=False, quantity=Decimal("0"), reason="below_min_size")
+    # Without a limit configured, a blown account is not resized by this guard
+    g_open = RiskGuard(RiskConfig())
+    d = g_open.approve_entry(OrderSide.BUY, Decimal("10"), equity=Money(Decimal("0"), "BRL"),
+                             price=Decimal("10"), instrument=_inst(),
+                             peak_equity=Money(Decimal("1000"), "BRL"),
+                             day_start_equity=Money(Decimal("1000"), "BRL"))
+    assert d == RiskDecision(allowed=True, quantity=Decimal("10"), reason=None)
+
+
+def test_guard_daily_loss_halts_with_zero_or_negative_day_start_equity():
+    g = RiskGuard(RiskConfig(max_daily_loss=Decimal("0.05")))
+    zero = Money(Decimal("0"), "BRL")
+    peak = Money(Decimal("1000"), "BRL")
+    # day_start 0, equity -1 <= 0 * 0.95 = 0 -> halt
+    assert g.approve_entry(OrderSide.BUY, Decimal("10"), equity=Money(Decimal("-1"), "BRL"),
+                           price=Decimal("10"), instrument=_inst(), peak_equity=peak,
+                           day_start_equity=zero) == RiskDecision(
+        allowed=False, quantity=Decimal("0"), reason="max_daily_loss_halt"
+    )
+    # day_start -100: threshold -95; equity -150 <= -95 -> halt
+    neg_day = Money(Decimal("-100"), "BRL")
+    assert g.approve_entry(OrderSide.BUY, Decimal("10"), equity=Money(Decimal("-150"), "BRL"),
+                           price=Decimal("10"), instrument=_inst(), peak_equity=peak,
+                           day_start_equity=neg_day) == RiskDecision(
+        allowed=False, quantity=Decimal("0"), reason="max_daily_loss_halt"
+    )
+    # day_start -100: equity -50 > -95 -> allowed
+    assert g.approve_entry(OrderSide.BUY, Decimal("10"), equity=Money(Decimal("-50"), "BRL"),
+                           price=Decimal("10"), instrument=_inst(), peak_equity=peak,
+                           day_start_equity=neg_day) == RiskDecision(
+        allowed=True, quantity=Decimal("10"), reason=None
+    )

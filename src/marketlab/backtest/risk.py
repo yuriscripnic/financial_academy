@@ -20,7 +20,9 @@ The guard rejects entries in a fixed order — ``short_disabled``,
 ``invalid_quantity`` — then resizes oversized entries to the stricter of
 ``max_position_weight`` and ``max_exposure`` (fractions of equity) using the
 same rounding rule, rejecting ``below_min_size`` when the rounded size is
-zero.
+zero. A configured weight/exposure limit with zero or negative equity caps
+the notional at a non-positive value and therefore fails closed with
+``below_min_size``.
 """
 
 from decimal import ROUND_DOWN, ROUND_FLOOR, Decimal
@@ -157,7 +159,6 @@ class RiskGuard:
             return RiskDecision(allowed=False, quantity=Decimal("0"), reason="max_drawdown_halt")
         if (
             config.max_daily_loss is not None
-            and day_start_equity.amount > 0
             and equity.amount <= day_start_equity.amount * (Decimal(1) - config.max_daily_loss)
         ):
             return RiskDecision(allowed=False, quantity=Decimal("0"), reason="max_daily_loss_halt")
@@ -169,7 +170,7 @@ class RiskGuard:
             for limit in (config.max_position_weight, config.max_exposure)
             if limit is not None
         ]
-        if limits and equity.amount > 0:
+        if limits:
             limit = min(limits)
             current_notional = quantity * price
             max_notional = equity.amount * limit
