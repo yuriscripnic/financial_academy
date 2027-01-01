@@ -10,6 +10,7 @@ execution occurs: everything is simulated against the latest provider quote.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Sequence
 from decimal import Decimal
 
@@ -25,7 +26,7 @@ from marketlab.app.viewmodels import (
 )
 from marketlab.domain.errors import DomainError
 from marketlab.domain.execution import Order, OrderSide, OrderStatus, OrderType
-from marketlab.domain.market_data import DelayStatus
+from marketlab.domain.market_data import DelayStatus, Quote
 from marketlab.domain.money import Money
 from marketlab.domain.risk import RiskConfig, SizingRule
 from marketlab.mentor.diagnostics import review_paper_portfolio
@@ -78,8 +79,17 @@ _KIND_LABELS: dict[ObservationKind, str] = {
 _HANDLED_ERRORS = (ProviderError, DomainError, ValueError, httpx.HTTPError, KeyError)
 _SNAPSHOT_KEY = "last_paper_snapshot"
 _REVIEW_KEY = "last_review_packet"
+_REVIEW_QUOTE_KEY = "last_review_quote"
 _STRATEGY_RESULT_KEY = "pt_strategy_result"
 _FLASH_KEY = "pt_flash_success"
+
+
+def _push_flash(level: str, message: str) -> None:
+    """Queue a message to be rendered on the next script rerun."""
+    current = st.session_state.get(_FLASH_KEY)
+    items: list[tuple[str, str]] = list(current) if isinstance(current, list) else []
+    items.append((level, message))
+    st.session_state[_FLASH_KEY] = items
 
 
 @st.cache_resource
@@ -234,9 +244,20 @@ def main() -> None:
         "explícitos do modelo configurado."
     )
 
-    flash = st.session_state.pop(_FLASH_KEY, None)
-    if flash:
-        st.success(str(flash))
+    flashes = st.session_state.pop(_FLASH_KEY, None)
+    if flashes:
+        items = (
+            flashes
+            if isinstance(flashes, list)
+            else [("success", str(flashes))]
+        )
+        for level, message in items:
+            if level == "error":
+                st.error(message)
+            elif level == "info":
+                st.info(message)
+            else:
+                st.success(message)
 
     st.subheader("Contas")
     accounts = services.paper_repository.list_accounts()
@@ -289,9 +310,10 @@ def main() -> None:
         except _HANDLED_ERRORS as exc:
             st.error(f"Não foi possível criar a conta: {exc}")
         else:
-            st.session_state[_FLASH_KEY] = (
+            _push_flash(
+                "success",
                 f"Conta “{created.name}” criada para {created.instrument_id} "
-                f"({created.base_currency})."
+                f"({created.base_currency}).",
             )
             st.rerun()
 
@@ -299,10 +321,21 @@ def main() -> None:
         st.info("Nenhuma conta cadastrada. Crie uma conta acima para começar.")
         return
 
-    account_options = {
-        f"{account.name} — {account.instrument_id} ({account.base_currency})": account
+    base_labels = [
+        f"{account.name} — {account.instrument_id} ({account.base_currency})"
         for account in accounts
-    }
+    ]
+    label_counts = Counter(base_labels)
+    account_options: dict[str, PaperAccount] = {}
+    for account, base_label in zip(accounts, base_labels, strict=True):
+        label = (
+            base_label
+            if label_counts[base_label] == 1
+            else f"{base_label} [{account.id[:8]}]"
+        )
+        if label in account_options:
+            label = f"{base_label} [{account.id}]"
+        account_options[label] = account
     selected_label = st.selectbox(
         "Conta", options=list(account_options), key="pt_account"
     )
@@ -384,6 +417,9 @@ def main() -> None:
         except _HANDLED_ERRORS as exc:
             st.error(f"Não foi possível enviar a ordem: {exc}")
         else:
+            # Persisted state changed; drop the cached snapshot so the stale
+            # portfolio is not shown until the user refreshes the quote.
+            st.session_state.pop(_SNAPSHOT_KEY, None)
             _report_order_result(order)
 
     st.subheader("Ordens abertas")
@@ -406,18 +442,27 @@ def main() -> None:
             filled = [o for o in touched if o.status is OrderStatus.FILLED]
             rejected = [o for o in touched if o.status is OrderStatus.REJECTED]
             if not touched:
-                st.info("Nenhuma ordem pendente foi executável na cotação atual.")
+                _push_flash(
+                    "info",
+                    "Nenhuma ordem pendente foi executável na cotação atual.",
+                )
             else:
                 if filled:
-                    st.success(
-                        f"{len(filled)} ordem(ns) executada(s) na cotação atual."
+                    _push_flash(
+                        "success",
+                        f"{len(filled)} ordem(ns) executada(s) na cotação atual.",
                     )
                 if rejected:
                     details = "; ".join(
                         f"{o.order_id[:8]}: {o.reason or 'sem motivo'}"
                         for o in rejected
                     )
-                    st.error(f"{len(rejected)} ordem(ns) rejeitada(s): {details}.")
+                    _push_flash(
+                        "error",
+                        f"{len(rejected)} ordem(ns) rejeitada(s): {details}.",
+                    )
+            st.session_state.pop(_SNAPSHOT_KEY, None)
+            st.rerun()
 
     for pending in pending_orders:
         cols = st.columns([4, 1, 1, 1, 1])
@@ -432,9 +477,8 @@ def main() -> None:
             except _HANDLED_ERRORS as exc:
                 st.error(f"Não foi possível cancelar a ordem: {exc}")
             else:
-                st.session_state[_FLASH_KEY] = (
-                    f"Ordem {pending.order_id[:8]} cancelada."
-                )
+                _push_flash("success", f"Ordem {pending.order_id[:8]} cancelada.")
+                st.session_state.pop(_SNAPSHOT_KEY, None)
                 st.rerun()
 
     st.subheader("Estratégia")
@@ -553,28 +597,44 @@ def main() -> None:
     if st.button(
         "Revisar minha carteira com o mentor", key="pt_mentor_review"
     ):
-        stored = st.session_state.get(_SNAPSHOT_KEY)
         try:
-            if (
-                isinstance(stored, PaperSnapshot)
-                and stored.account_id == selected_account.id
-            ):
-                review_snapshot = stored
-            else:
-                review_snapshot = service.snapshot(selected_account.id)
+            review_snapshot = service.snapshot(selected_account.id)
         except _HANDLED_ERRORS as exc:
             st.session_state.pop(_REVIEW_KEY, None)
-            st.error(f"Não foi possível obter o snapshot da carteira: {exc}")
-        else:
-            st.session_state[_REVIEW_KEY] = review_paper_portfolio(
-                review_snapshot
+            st.session_state.pop(_REVIEW_QUOTE_KEY, None)
+            st.error(
+                "Não foi possível obter o snapshot atual da carteira para a "
+                f"revisão: {exc}"
             )
+        else:
+            try:
+                review_packet = review_paper_portfolio(review_snapshot)
+            except _HANDLED_ERRORS as exc:
+                st.session_state.pop(_REVIEW_KEY, None)
+                st.session_state.pop(_REVIEW_QUOTE_KEY, None)
+                st.error(f"Não foi possível gerar a revisão da carteira: {exc}")
+            else:
+                st.session_state[_SNAPSHOT_KEY] = review_snapshot
+                st.session_state[_REVIEW_KEY] = review_packet
+                st.session_state[_REVIEW_QUOTE_KEY] = review_snapshot.quote
     stored_packet = st.session_state.get(_REVIEW_KEY)
     if (
         isinstance(stored_packet, ReviewPacket)
         and stored_packet.subject == "paper_trading"
         and stored_packet.subject_id == selected_account.id
     ):
+        review_quote = st.session_state.get(_REVIEW_QUOTE_KEY)
+        if isinstance(review_quote, Quote):
+            delay_label = _DELAY_LABELS.get(
+                review_quote.delay_status, review_quote.delay_status.value
+            )
+            st.markdown(
+                f"**Snapshot analisado:** {review_quote.price:.2f} "
+                f"{selected_account.base_currency} | "
+                f"**Provedor:** {review_quote.provider_id} | "
+                f"**Horário (UTC):** {review_quote.timestamp.isoformat()} | "
+                f"**Atraso:** {delay_label}"
+            )
         _render_review_packet(stored_packet)
     else:
         st.caption(
