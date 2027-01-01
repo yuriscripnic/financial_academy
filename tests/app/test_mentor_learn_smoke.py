@@ -267,6 +267,17 @@ class _FailingAnthropicLLM:
         raise MentorUnavailableError("falha simulada do provedor")
 
 
+class _UngroundedAnthropicLLM:
+    def __init__(self, api_key: str = "", model: str = "") -> None:
+        self.api_key = api_key
+        self.model = model
+        self.calls: list[tuple[str, object]] = []
+
+    def complete(self, system: str, messages: object) -> str:
+        self.calls.append((system, messages))
+        return "Fatos: o retorno foi de 99.9%. Interpretações: cuidado com o risco."
+
+
 # Brief test (verbatim)
 def test_learn_page_renders_articles():
     at = AppTest.from_file(str(PAGES / "6_Learn.py"), default_timeout=15).run()
@@ -478,14 +489,56 @@ def test_mentor_page_review_llm_failure_shows_error(tmp_path, monkeypatch):
     monkeypatch.setattr(mentor_llm, "AnthropicMentorLLM", _FailingAnthropicLLM)
     at = AppTest.from_file(str(_MENTOR_PAGE), default_timeout=15)
     at.session_state["last_backtest_report"] = _report()
+    at.session_state["last_mentor_reply"] = MentorReply(
+        text="resposta antiga", used_llm=False, review_id="old"
+    )
     at.run()
     assert not at.exception
+    assert any("resposta antiga" in m.value for m in at.markdown)
     button = next(b for b in at.button if b.label == "Gerar revisão")
     at = button.click().run()
     assert not at.exception
     assert len(at.error) >= 1
     assert any("Não foi possível gerar a revisão" in error.value for error in at.error)
     assert "last_mentor_reply" not in at.session_state
+    assert not any("resposta antiga" in m.value for m in at.markdown)
+
+
+def test_mentor_page_llm_review_renders_badge_and_grounding_warnings(
+    tmp_path, monkeypatch
+):
+    _no_network(monkeypatch)
+    url = _configure_db(tmp_path, monkeypatch)
+    monkeypatch.setenv("MARKETLAB_ANTHROPIC_API_KEY", "sk-test-secret")
+    monkeypatch.setattr(mentor_llm, "AnthropicMentorLLM", _UngroundedAnthropicLLM)
+    at = AppTest.from_file(str(_MENTOR_PAGE), default_timeout=15)
+    at.session_state["last_backtest_report"] = _report()
+    at.run()
+    assert not at.exception
+    button = next(b for b in at.button if b.label == "Gerar revisão")
+    at = button.click().run()
+    assert not at.exception
+    reply = at.session_state["last_mentor_reply"]
+    assert isinstance(reply, MentorReply)
+    assert reply.used_llm is True
+    assert reply.warnings
+    assert any("99.9" in warning for warning in reply.warnings)
+    text = " ".join(m.value for m in at.markdown)
+    assert "Resposta do LLM" in text
+    assert "Revisão determinística" not in text
+    assert any(
+        "Números não encontrados no contexto" in warning.value
+        for warning in at.warning
+    )
+    assert any(
+        "Conteúdo educacional — não é recomendação de investimento." in m.value
+        for m in at.markdown
+    )
+    assert not at.error
+    reviews = _mentor_repository(url).list_reviews()
+    assert reviews and reviews[0].id == reply.review_id
+    assert reviews[0].used_llm is True
+    assert any("99.9" in warning for warning in reviews[0].warnings)
 
 
 def test_mentor_page_saves_profile_and_shows_current(tmp_path, monkeypatch):
