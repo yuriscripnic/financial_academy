@@ -1,9 +1,14 @@
-"""Deterministic mentor diagnostics: rule-based review packets.
+"""Deterministic mentor diagnostics and grounded mentoring primitives.
 
-The mentor package turns backtest results, strategy robustness checks and case
-studies into immutable :class:`ReviewPacket` objects that separate facts,
-interpretations (observations) and limitations. It never calls an LLM and
-never produces financial numbers on its own.
+The diagnostics turn backtest results, strategy robustness checks, paper
+portfolios and case studies into immutable :class:`ReviewPacket` objects that
+separate facts, interpretations (observations) and limitations, never calling
+an LLM and never producing financial numbers on their own.
+
+The optional LLM path lives in :mod:`marketlab.mentor.llm` and
+:mod:`marketlab.mentor.service`: it receives only the bounded deterministic
+context, is guarded by :mod:`marketlab.mentor.grounding`, and falls back to
+deterministic pt-BR text when no LLM is configured.
 """
 
 from marketlab.mentor.diagnostics import (
@@ -19,7 +24,11 @@ from marketlab.mentor.diagnostics import (
     review_strategy_robustness,
 )
 from marketlab.mentor.models import (
+    ChatMessage,
+    JournalEntry,
+    LearningProfile,
     MentorObservation,
+    MentorReply,
     ObservationKind,
     ReviewPacket,
 )
@@ -31,7 +40,11 @@ __all__ = [
     "MIN_TRADES",
     "PAPER_LIMITATIONS",
     "SENSITIVITY_SPREAD",
+    "ChatMessage",
+    "JournalEntry",
+    "LearningProfile",
     "MentorObservation",
+    "MentorReply",
     "ObservationKind",
     "ReviewPacket",
     "review_backtest",

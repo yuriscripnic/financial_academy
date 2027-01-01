@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 EvidenceValue = str | float | int
 
@@ -55,11 +55,16 @@ class MentorObservation(BaseModel):
 
 
 class ReviewPacket(BaseModel):
-    """Deterministic review packet for a backtest, strategy or case study."""
+    """Deterministic review packet for a backtest, strategy, case study or chat.
+
+    ``subject="chat"`` marks a chat exchange persisted as a review row through
+    :class:`marketlab.storage.repositories.MentorRepository`; chat packets do
+    not require a ``subject_id`` (blank is allowed for that subject only).
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    subject: Literal["backtest", "strategy", "paper_trading", "case_study"]
+    subject: Literal["backtest", "strategy", "paper_trading", "case_study", "chat"]
     subject_id: str
     generated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     facts: dict[str, Any]
@@ -68,8 +73,8 @@ class ReviewPacket(BaseModel):
 
     @field_validator("subject_id")
     @classmethod
-    def _check_subject_id(cls, value: str) -> str:
-        if not value.strip():
+    def _check_subject_id(cls, value: str, info: ValidationInfo) -> str:
+        if not value.strip() and info.data.get("subject") != "chat":
             raise ValueError("must not be blank")
         return value
 
@@ -90,6 +95,26 @@ class LearningProfile(BaseModel):
     goals: list[str] = Field(default_factory=list)
     self_declared_risk_tolerance: Literal["low", "medium", "high"] = "medium"
     topics_studied: list[str] = Field(default_factory=list)
+
+
+class ChatMessage(BaseModel):
+    """One chat turn sent to or received from the mentor LLM."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class MentorReply(BaseModel):
+    """Result of a mentor review or chat exchange, with provenance flags."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    text: str
+    used_llm: bool
+    review_id: str
+    warnings: list[str] = Field(default_factory=list)
 
 
 class JournalEntry(BaseModel):
