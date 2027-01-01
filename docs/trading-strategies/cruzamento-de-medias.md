@@ -19,8 +19,9 @@ A estratégia implementada no projeto é `SmaCrossStrategy` (nome de registro
 - `atr_period` (padrão 14): período do Average True Range (ATR);
 - `atr_stop_multiple` (padrão 2.0): múltiplo do ATR usado no stop.
 
-Todos os parâmetros devem ser inteiros positivos (`>= 1`) e `fast_period` deve
-ser estritamente menor que `slow_period`.
+`fast_period`, `slow_period` e `atr_period` devem ser inteiros positivos
+(`>= 1`); `atr_stop_multiple` deve ser um número positivo (`>= 1`, por exemplo
+2.0). Além disso, `fast_period` deve ser estritamente menor que `slow_period`.
 
 ### Regras de sinal
 
@@ -67,11 +68,19 @@ abrir abaixo do stop, a referência de execução é o menor entre a abertura e 
 stop (ou seja, a abertura), o que modela o risco de gap. Não há stop móvel
 (*trailing*) nesta estratégia.
 
-Os custos nunca são zero: corretagem, emolumentos/taxas da bolsa e slippage
-incidem a cada entrada e saída. O modelo de custos do projeto aplica slippage
-ao preço de referência (compra paga `preço × (1 + slippage_bps/10000)`; venda
-recebe `preço × (1 − slippage_bps/10000)`) e calcula comissão e taxas sobre o
-valor nocional. Em mercados laterais, o cruzamento de médias gera **whipsaw**:
+Os custos não podem ficar escondidos: o projeto exige um modelo de custos
+explícito, com fonte e data de vigência, e resultados devem declarar qual
+modelo foi usado. O `config/costs.toml` fornece um *fallback* padrão que é um
+placeholder de custo zero (`assumption_zero_costs`), documentado como
+suposição configurável e não como tabela verificada de corretora/bolsa; ele
+deve ser substituído por uma tabela documentada e declarado em qualquer
+resultado, pois corretagem, emolumentos/taxas da bolsa e slippage incidem a
+cada entrada e saída na prática. Quando o modelo define custos, o simulador
+aplica slippage ao preço de referência (compra paga `preço × (1 +
+slippage_bps/10000)`; venda recebe `preço × (1 − slippage_bps/10000)`) e
+calcula comissão e taxas sobre o valor nocional. O exemplo abaixo usa custos
+hipotéticos apenas para ilustrar o efeito. Em mercados laterais, o cruzamento
+de médias gera **whipsaw**:
 entradas e saídas repetidas com pequeno ganho bruto que os custos transformam
 em perda.
 
@@ -91,7 +100,7 @@ Considere barras diárias hipotéticas, `fast_period = 2`, `slow_period = 3`,
 | 6 | 10,5 | 10,8 | 10,1 | 10,5 | 10,35 | 10,2667 | 0,55 |
 | 7 | 11,0 | 11,3 | 10,5 | 11,0 | 10,75 | 10,5667 | 0,6750 |
 | 8 | 11,4 | 11,7 | 10,9 | 11,4 | 11,20 | 10,9667 | 0,7375 |
-| 9 | 11,1 | 11,5 | 11,0 | 11,1 | 11,25 | 11,1667 | 0,6187 |
+| 9 | 11,1 | 11,5 | 11,0 | 11,1 | 11,25 | 11,1667 | 0,6188 |
 | 10 | 10,8 | 11,2 | 10,7 | 10,8 | 10,95 | 11,1000 | 0,5594 |
 | 11 | 10,5 | 10,9 | 10,4 | 10,5 | 10,65 | 10,8000 | 0,5297 |
 
@@ -148,9 +157,12 @@ look-ahead bias.
   fim da barra; a execução realista ocorre na abertura seguinte (ou depois).
   Usar o fechamento da mesma barra cria look-ahead e melhora artificialmente o
   resultado, como no exemplo (+2,86% versus −4,55%).
-- **Ignorar custos e slippage.** Cada cruzamento gera duas ordens; spread,
-  corretagem, taxas e slippage transformam pequenas oscilações em prejuízo.
-  No exemplo, os custos somaram R$ 2,80 e ampliaram a perda.
+- **Ignorar custos e slippage (ou usar o fallback de custo zero sem
+  declará-lo).** Cada cruzamento gera duas ordens; spread, corretagem, taxas e
+  slippage transformam pequenas oscilações em prejuízo. Custos são uma
+  hipótese explícita: declare o modelo usado (inclusive o placeholder de custo
+  zero) e prefira uma tabela documentada com fonte e vigência. No exemplo, os
+  custos hipotéticos somaram R$ 2,80 e ampliaram a perda.
 - **Esquecer o whipsaw.** Em mercados laterais as médias se cruzam
   repetidamente; sem filtro ou gestão de risco, a estratégia acumula perdas
   pequenas e frequentes.
@@ -217,7 +229,8 @@ look-ahead bias.
   `src/marketlab/analysis/registry.py` (`INDICATORS["sma"]`,
   `INDICATORS["atr"]`), plano do MVP
   `docs/superpowers/plans/2026-12-31-financial-market-lab-mvp.md` (Tasks 16 e
-  17) e `src/marketlab/backtest/costs.py`.
+  17), `src/marketlab/backtest/costs.py` e `config/costs.toml` (fallback
+  `assumption_zero_costs`, placeholder configurável).
 - Wilder, J. W. (1978). *New Concepts in Technical Trading Systems*. Trend
   Research.
 - Murphy, J. J. (1999). *Technical Analysis of the Financial Markets*. New York
