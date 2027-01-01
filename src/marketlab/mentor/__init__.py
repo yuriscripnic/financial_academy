@@ -11,9 +11,11 @@ from marketlab.mentor.diagnostics import (
     COST_SHARE_HIGH,
     MAX_DRAWDOWN_HIGH,
     MIN_TRADES,
+    PAPER_LIMITATIONS,
     SENSITIVITY_SPREAD,
     review_backtest,
     review_case_study,
+    review_paper_portfolio,
     review_strategy_robustness,
 )
 from marketlab.mentor.models import (
@@ -27,11 +29,13 @@ __all__ = [
     "COST_SHARE_HIGH",
     "MAX_DRAWDOWN_HIGH",
     "MIN_TRADES",
+    "PAPER_LIMITATIONS",
     "SENSITIVITY_SPREAD",
     "MentorObservation",
     "ObservationKind",
     "ReviewPacket",
     "review_backtest",
     "review_case_study",
+    "review_paper_portfolio",
     "review_strategy_robustness",
 ]

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
@@ -29,11 +29,15 @@ from marketlab.backtest.models import BacktestConfig
 from marketlab.backtest.report import BacktestReport, build_backtest_report
 from marketlab.case_study.service import CaseStudyResult
 from marketlab.domain.errors import DomainError, InsufficientDataError
+from marketlab.domain.execution import OrderStatus
 from marketlab.domain.instruments import Instrument
 from marketlab.domain.market_data import Bar, BarSeries
 from marketlab.domain.sessions import SessionCalendar
 from marketlab.mentor.models import MentorObservation, ObservationKind, ReviewPacket
 from marketlab.strategies import get_strategy
+
+if TYPE_CHECKING:
+    from marketlab.paper.service import PaperSnapshot
 
 MAX_DRAWDOWN_HIGH = 0.20
 MIN_TRADES = 30
@@ -63,6 +67,21 @@ COMMON_LIMITATIONS: list[str] = [
 ]
 
 _CASE_STUDY_EXTRA_LIMITATION = "Impostos não modelados; dividendos não reinvestidos."
+
+#: Paper-trading specific limitations appended to :data:`COMMON_LIMITATIONS`.
+PAPER_LIMITATIONS: list[str] = [
+    (
+        "Execuções simuladas usam a última cotação disponível com os custos e o "
+        "slippage configurados; preços praticados no mercado real podem diferir."
+    ),
+    "Não há execuções parciais: cada ordem é integralmente preenchida ou rejeitada.",
+    "Não há livro de ofertas nem modelagem de liquidez ou profundidade de mercado.",
+    "Cada conta de paper trading acompanha um único instrumento e uma única moeda.",
+    (
+        "Não há agendamento automático: stops, ordens abertas e avaliações de "
+        "estratégia só são processados quando o usuário solicita."
+    ),
+]
 
 
 def review_backtest(report: BacktestReport) -> ReviewPacket:
@@ -583,4 +602,124 @@ def review_case_study(result: CaseStudyResult) -> ReviewPacket:
         facts=facts,
         observations=observations,
         limitations=limitations,
+    )
+
+
+def review_paper_portfolio(snapshot: PaperSnapshot) -> ReviewPacket:
+    """Build a deterministic review packet from a paper portfolio snapshot."""
+    refs = ["paper_snapshot"]
+    observations: list[MentorObservation] = []
+    rejected_count = sum(
+        1 for order in snapshot.orders if order.status is OrderStatus.REJECTED
+    )
+
+    if snapshot.equity.amount > 0 and snapshot.positions:
+        gross_market_value = sum(
+            (abs(position.market_value.amount) for position in snapshot.positions),
+            Decimal("0"),
+        )
+        weight = gross_market_value / snapshot.equity.amount
+        if weight > Decimal("0.5"):
+            observations.append(
+                MentorObservation(
+                    kind=ObservationKind.RISK,
+                    code="concentration",
+                    title="Concentração elevada em um único ativo",
+                    detail=(
+                        f"A posição representa {weight:.2%} do patrimônio da conta "
+                        f"({snapshot.equity.amount:.2f}), acima de 50%. Avalie se a "
+                        "concentração é intencional e compatível com sua tolerância a risco."
+                    ),
+                    evidence={"weight": float(weight)},
+                    source_refs=refs,
+                )
+            )
+
+    total_pnl = snapshot.realized_pnl.amount + snapshot.unrealized_pnl.amount
+    if total_pnl < 0:
+        observations.append(
+            MentorObservation(
+                kind=ObservationKind.QUESTION,
+                code="negative_pnl",
+                title="Resultado acumulado negativo",
+                detail=(
+                    f"O resultado realizado ({snapshot.realized_pnl.amount:.2f}) somado "
+                    f"ao não realizado ({snapshot.unrealized_pnl.amount:.2f}) é negativo "
+                    f"({total_pnl:.2f}). Revise as teses de entrada e o controle de risco."
+                ),
+                evidence={
+                    "realized_pnl": float(snapshot.realized_pnl.amount),
+                    "unrealized_pnl": float(snapshot.unrealized_pnl.amount),
+                    "total_pnl": float(total_pnl),
+                },
+                source_refs=refs,
+            )
+        )
+
+    if rejected_count > 0:
+        observations.append(
+            MentorObservation(
+                kind=ObservationKind.QUESTION,
+                code="rejected_orders",
+                title="Ordens rejeitadas na simulação",
+                detail=(
+                    f"Foram registradas {rejected_count} ordens rejeitadas. Analise os "
+                    "motivos (saldo, sessão, posição ou risco) para entender se as regras "
+                    "do simulador ou o dimensionamento das ordens precisam de ajuste."
+                ),
+                evidence={"rejected_orders": int(rejected_count)},
+                source_refs=refs,
+            )
+        )
+
+    trade_count = len(snapshot.trades)
+    if trade_count < 5:
+        observations.append(
+            MentorObservation(
+                kind=ObservationKind.RISK,
+                code="small_sample",
+                title="Amostra pequena de operações",
+                detail=(
+                    f"A carteira tem {trade_count} operações encerradas, abaixo de 5; "
+                    "os resultados atuais podem refletir poucos eventos e não uma "
+                    "vantagem consistente."
+                ),
+                evidence={"trades": int(trade_count)},
+                source_refs=refs,
+            )
+        )
+
+    observations.append(
+        MentorObservation(
+            kind=ObservationKind.EXERCISE,
+            code="journal_prompt",
+            title="Diário de decisão",
+            detail=(
+                "Registre a tese de cada ordem, os motivos das rejeições e o que a "
+                "carteira simulada ensina sobre seu dimensionamento e disciplina."
+            ),
+            evidence={"trades": int(trade_count)},
+            source_refs=refs,
+        )
+    )
+
+    facts: dict[str, Any] = {
+        "account_id": snapshot.account_id,
+        "base_currency": snapshot.base_currency,
+        "initial_cash": float(snapshot.initial_cash.amount),
+        "cash": float(snapshot.cash.amount),
+        "equity": float(snapshot.equity.amount),
+        "realized_pnl": float(snapshot.realized_pnl.amount),
+        "unrealized_pnl": float(snapshot.unrealized_pnl.amount),
+        "positions": len(snapshot.positions),
+        "trades": len(snapshot.trades),
+        "rejected_orders_count": int(rejected_count),
+    }
+    return ReviewPacket(
+        subject="paper_trading",
+        subject_id=snapshot.account_id,
+        generated_at=datetime.now(UTC),
+        facts=facts,
+        observations=observations,
+        limitations=list(COMMON_LIMITATIONS) + list(PAPER_LIMITATIONS),
     )

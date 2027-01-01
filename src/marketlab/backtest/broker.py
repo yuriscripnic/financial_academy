@@ -333,6 +333,105 @@ class BrokerSimulator:
             return cancelled
         raise DomainError(f"order {order_id} not found")
 
+    def fill_open_order(
+        self,
+        order_id: str,
+        reference_price: Decimal,
+        timestamp: datetime,
+    ) -> Order:
+        """Fill a specific pending limit order at ``reference_price``.
+
+        The order is executed through the same validation, slippage, cost and
+        accounting path used for market orders and bar-driven limit orders; a
+        rejection marks the order ``REJECTED`` in place with no broker state
+        change. The fill and the updated order preserve the original
+        ``order_id`` and metadata (reason, client tag, limit price, stop and
+        target). Missing or non-pending orders raise :class:`DomainError`.
+        """
+        ts = _require_aware_utc(timestamp)
+        for index, order in enumerate(self._orders):
+            if order.order_id != order_id:
+                continue
+            if order.status is not OrderStatus.PENDING:
+                raise DomainError(
+                    f"cannot fill order {order_id} in status {order.status.value}"
+                )
+            if order.order_type is not OrderType.LIMIT:
+                raise DomainError(
+                    f"cannot fill open order {order_id} of type {order.order_type.value}"
+                )
+            return self._attempt_execution(
+                order_id=order.order_id,
+                side=order.side,
+                quantity=order.quantity,
+                reference_price=reference_price,
+                timestamp=ts,
+                order_type=order.order_type,
+                reason=order.reason,
+                client_tag=order.client_tag,
+                stop_loss=order.stop_loss,
+                take_profit=order.take_profit,
+                limit_price=order.limit_price,
+                created_at=order.created_at,
+                order_index=index,
+            )
+        raise DomainError(f"order {order_id} not found")
+
+    def replay_fill(
+        self,
+        fill: Fill,
+        reason: str | None = None,
+        stop_loss: Decimal | None = None,
+        take_profit: Decimal | None = None,
+    ) -> Order:
+        """Re-apply an already persisted fill without revalidating execution.
+
+        Paper trading uses this to rebuild broker state from stored fills: the
+        fill price, quantity, costs and timestamp are applied verbatim with no
+        slippage, session or cash validation, while cash, position and trade
+        accounting (including proportional entry-cost attribution on partial
+        closes) stay identical to live simulation. The resulting FILLED order
+        keeps the fill's ``order_id`` and timestamp. Replaying an ``order_id``
+        that already exists in broker state raises :class:`DomainError`.
+        """
+        if fill.instrument_id != self._instrument.id:
+            raise DomainError(
+                f"fill instrument {fill.instrument_id} does not match broker instrument "
+                f"{self._instrument.id}"
+            )
+        if fill.costs.total.currency != self._quote_currency:
+            raise CurrencyMismatchError(
+                f"fill costs currency {fill.costs.total.currency} does not match quote "
+                f"currency {self._quote_currency}"
+            )
+        if any(order.order_id == fill.order_id for order in self._orders):
+            raise DomainError(f"order {fill.order_id} already exists in broker state")
+        notional = self._money(fill.quantity * fill.price)
+        self._apply_fill(
+            fill,
+            notional_amount=notional.amount,
+            reason=reason,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+        )
+        order = Order(
+            order_id=fill.order_id,
+            instrument_id=self._instrument.id,
+            side=fill.side,
+            quantity=fill.quantity,
+            order_type=OrderType.MARKET,
+            created_at=fill.timestamp,
+            status=OrderStatus.FILLED,
+            filled_quantity=fill.quantity,
+            avg_fill_price=fill.price,
+            reason=reason,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+        )
+        self._orders.append(order)
+        self._fills.append(fill)
+        return order
+
     def _limit_placement_rejection_reason(
         self,
         side: OrderSide,
