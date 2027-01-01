@@ -29,6 +29,12 @@ _PAGES: tuple[tuple[str, str, str], ...] = (
         "Simule um aporte único com retorno total: splits, dividendos, custos, "
         "câmbio, benchmark CDI opcional e notas metodológicas.",
     ),
+    (
+        "pages/3_Strategy_Lab.py",
+        "Strategy Lab",
+        "Configure estratégias e controles de risco, execute backtests com custos "
+        "explícitos, compare com CDI e peça revisão pedagógica ao mentor.",
+    ),
 )
 
 for path, label, description in _PAGES:
