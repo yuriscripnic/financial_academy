@@ -37,7 +37,7 @@ from marketlab.domain.execution import (
     Trade,
 )
 from marketlab.domain.instruments import Instrument
-from marketlab.domain.market_data import CorporateAction, CorporateActionType
+from marketlab.domain.market_data import Bar, CorporateAction, CorporateActionType
 from marketlab.domain.money import Money
 from marketlab.domain.sessions import SessionCalendar
 
@@ -99,6 +99,11 @@ class BrokerSimulator:
         return list(self._orders)
 
     @property
+    def open_orders(self) -> list[Order]:
+        """Pending resting orders in creation order."""
+        return [order for order in self._orders if order.status is OrderStatus.PENDING]
+
+    @property
     def fills(self) -> list[Fill]:
         """All confirmed fills in chronological submission order."""
         return list(self._fills)
@@ -121,21 +126,236 @@ class BrokerSimulator:
     ) -> Order:
         """Submit and immediately attempt to fill a market order."""
         ts = _require_aware_utc(timestamp)
+        return self._attempt_execution(
+            order_id=str(uuid.uuid4()),
+            side=side,
+            quantity=quantity,
+            reference_price=reference_price,
+            timestamp=ts,
+            order_type=OrderType.MARKET,
+            reason=reason,
+            client_tag=client_tag,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+        )
+
+    def place_limit_order(
+        self,
+        side: OrderSide,
+        quantity: Decimal,
+        limit_price: Decimal,
+        timestamp: datetime,
+        reason: str | None = None,
+        client_tag: str | None = None,
+    ) -> Order:
+        """Validate and queue a resting limit order without filling it.
+
+        Validation covers quantity, limit price, session and shortability of a
+        flat non-shortable SELL. Cash and position sufficiency are checked
+        when the order is processed against a bar.
+        """
+        ts = _require_aware_utc(timestamp)
         order_id = str(uuid.uuid4())
+        rejection = self._limit_placement_rejection_reason(side, quantity, limit_price, ts)
+        if rejection is not None:
+            return self._record_rejection(
+                order_id=order_id,
+                side=side,
+                quantity=quantity,
+                created_at=ts,
+                order_type=OrderType.LIMIT,
+                reason=rejection,
+                client_tag=client_tag,
+                stop_loss=None,
+                take_profit=None,
+                limit_price=limit_price,
+            )
+        order = Order(
+            order_id=order_id,
+            instrument_id=self._instrument.id,
+            side=side,
+            quantity=quantity,
+            order_type=OrderType.LIMIT,
+            created_at=ts,
+            status=OrderStatus.PENDING,
+            limit_price=limit_price,
+            reason=reason,
+            client_tag=client_tag,
+        )
+        self._orders.append(order)
+        return order
+
+    def process_open_orders(self, bar: Bar) -> list[Order]:
+        """Try to fill resting limit orders against ``bar``.
+
+        Only orders created strictly before ``bar.open_time`` are eligible, so
+        an order placed on a bar cannot fill on that same bar. Eligible buys
+        fill when ``bar.low <= limit_price`` at ``min(bar.open, limit_price)``;
+        sells fill when ``bar.high >= limit_price`` at
+        ``max(bar.open, limit_price)``. Execution runs through the shared
+        accounting path at ``bar.open_time``; fills rejected there set the
+        order status to ``REJECTED``. Returns orders touched by this call in
+        creation order, leaving untouched orders ``PENDING``.
+        """
+        bar_ts = _require_aware_utc(bar.open_time)
+        touched: list[Order] = []
+        for index, order in enumerate(list(self._orders)):
+            if order.status is not OrderStatus.PENDING:
+                continue
+            if order.order_type is not OrderType.LIMIT:
+                continue
+            limit_price = order.limit_price
+            if limit_price is None or not order.created_at < bar_ts:
+                continue
+            if order.side is OrderSide.BUY:
+                if bar.low > limit_price:
+                    continue
+                reference_price = min(bar.open, limit_price)
+            else:
+                if bar.high < limit_price:
+                    continue
+                reference_price = max(bar.open, limit_price)
+            updated = self._attempt_execution(
+                order_id=order.order_id,
+                side=order.side,
+                quantity=order.quantity,
+                reference_price=reference_price,
+                timestamp=bar_ts,
+                order_type=OrderType.LIMIT,
+                reason=order.reason,
+                client_tag=order.client_tag,
+                stop_loss=order.stop_loss,
+                take_profit=order.take_profit,
+                limit_price=limit_price,
+                created_at=order.created_at,
+                order_index=index,
+            )
+            touched.append(updated)
+        return touched
+
+    def check_stops(self, bar: Bar) -> list[Order]:
+        """Check an open position's stop-loss and take-profit against ``bar``.
+
+        Runs only when a position carries a stop-loss or take-profit and
+        ``bar.open_time >= position.entry_time``. Long stops trigger on
+        ``bar.low <= stop_loss`` at ``min(bar.open, stop_loss)``; long targets
+        on ``bar.high >= take_profit`` at ``max(bar.open, take_profit)``.
+        Short stops trigger on ``bar.high >= stop_loss`` at
+        ``max(bar.open, stop_loss)``; short targets on
+        ``bar.low <= take_profit`` at ``min(bar.open, take_profit)``. When both
+        trigger in the same bar the stop wins. A triggered exit is submitted as
+        a closing market order for the full position size at
+        ``bar.open_time`` with reason ``"stop_loss"`` or ``"take_profit"``.
+        Returns the created order (at most one) or an empty list.
+        """
+        pos = self._position
+        if pos is None or (pos.stop_loss is None and pos.take_profit is None):
+            return []
+        bar_ts = _require_aware_utc(bar.open_time)
+        if bar_ts < pos.entry_time:
+            return []
+        stop_reason: str | None = None
+        stop_reference: Decimal | None = None
+        take_reason: str | None = None
+        take_reference: Decimal | None = None
+        if pos.quantity > 0:
+            side = OrderSide.SELL
+            if pos.stop_loss is not None and bar.low <= pos.stop_loss:
+                stop_reason = "stop_loss"
+                stop_reference = min(bar.open, pos.stop_loss)
+            if pos.take_profit is not None and bar.high >= pos.take_profit:
+                take_reason = "take_profit"
+                take_reference = max(bar.open, pos.take_profit)
+        else:
+            side = OrderSide.BUY
+            if pos.stop_loss is not None and bar.high >= pos.stop_loss:
+                stop_reason = "stop_loss"
+                stop_reference = max(bar.open, pos.stop_loss)
+            if pos.take_profit is not None and bar.low <= pos.take_profit:
+                take_reason = "take_profit"
+                take_reference = min(bar.open, pos.take_profit)
+        if stop_reason is not None and stop_reference is not None:
+            reason, reference_price = stop_reason, stop_reference
+        elif take_reason is not None and take_reference is not None:
+            reason, reference_price = take_reason, take_reference
+        else:
+            return []
+        order = self.submit_market_order(
+            side,
+            abs(pos.quantity),
+            reference_price,
+            bar_ts,
+            reason=reason,
+        )
+        return [order]
+
+    def cancel_order(self, order_id: str, timestamp: datetime) -> Order:
+        """Cancel a pending order; non-pending or unknown orders raise."""
+        _require_aware_utc(timestamp)
+        for index, order in enumerate(self._orders):
+            if order.order_id != order_id:
+                continue
+            if order.status is not OrderStatus.PENDING:
+                raise DomainError(
+                    f"cannot cancel order {order_id} in status {order.status.value}"
+                )
+            cancelled = order.model_copy(update={"status": OrderStatus.CANCELLED})
+            self._orders[index] = cancelled
+            return cancelled
+        raise DomainError(f"order {order_id} not found")
+
+    def _limit_placement_rejection_reason(
+        self,
+        side: OrderSide,
+        quantity: Decimal,
+        limit_price: Decimal,
+        timestamp: datetime,
+    ) -> str | None:
+        if not quantity.is_finite() or quantity <= 0:
+            return "invalid_quantity"
+        if not limit_price.is_finite() or limit_price <= 0:
+            return "invalid_price"
+        if not self._calendar.is_open_at(timestamp):
+            return "outside_session"
+        pos_qty = self._position.quantity if self._position is not None else Decimal("0")
+        if side is OrderSide.SELL and pos_qty == 0 and not self._instrument.spec.shortable:
+            return "not_shortable"
+        return None
+
+    def _attempt_execution(
+        self,
+        *,
+        order_id: str,
+        side: OrderSide,
+        quantity: Decimal,
+        reference_price: Decimal,
+        timestamp: datetime,
+        order_type: OrderType,
+        reason: str | None,
+        client_tag: str | None,
+        stop_loss: Decimal | None,
+        take_profit: Decimal | None,
+        limit_price: Decimal | None = None,
+        created_at: datetime | None = None,
+        order_index: int | None = None,
+    ) -> Order:
+        created = timestamp if created_at is None else created_at
         rejection = self._pre_fill_rejection_reason(
-            quantity, reference_price, ts, stop_loss, take_profit
+            quantity, reference_price, timestamp, stop_loss, take_profit
         )
         if rejection is not None:
             return self._record_rejection(
                 order_id=order_id,
                 side=side,
                 quantity=quantity,
-                timestamp=ts,
-                order_type=OrderType.MARKET,
+                created_at=created,
+                order_type=order_type,
                 reason=rejection,
                 client_tag=client_tag,
                 stop_loss=stop_loss,
                 take_profit=take_profit,
+                limit_price=limit_price,
+                order_index=order_index,
             )
         try:
             fill_price = apply_slippage(reference_price, side, self._cost_model)
@@ -144,12 +364,14 @@ class BrokerSimulator:
                 order_id=order_id,
                 side=side,
                 quantity=quantity,
-                timestamp=ts,
-                order_type=OrderType.MARKET,
+                created_at=created,
+                order_type=order_type,
                 reason="invalid_price",
                 client_tag=client_tag,
                 stop_loss=stop_loss,
                 take_profit=take_profit,
+                limit_price=limit_price,
+                order_index=order_index,
             )
         notional = self._money(quantity * fill_price)
         costs = calculate_costs(notional, self._cost_model)
@@ -161,12 +383,14 @@ class BrokerSimulator:
                 order_id=order_id,
                 side=side,
                 quantity=quantity,
-                timestamp=ts,
-                order_type=OrderType.MARKET,
+                created_at=created,
+                order_type=order_type,
                 reason=rejection,
                 client_tag=client_tag,
                 stop_loss=stop_loss,
                 take_profit=take_profit,
+                limit_price=limit_price,
+                order_index=order_index,
             )
         return self._execute_order(
             order_id=order_id,
@@ -175,12 +399,15 @@ class BrokerSimulator:
             fill_price=fill_price,
             notional=notional,
             costs=costs,
-            timestamp=ts,
-            order_type=OrderType.MARKET,
+            timestamp=timestamp,
+            created_at=created,
+            order_type=order_type,
             reason=reason,
             client_tag=client_tag,
             stop_loss=stop_loss,
             take_profit=take_profit,
+            limit_price=limit_price,
+            order_index=order_index,
         )
 
     def _pre_fill_rejection_reason(
@@ -244,27 +471,35 @@ class BrokerSimulator:
         order_id: str,
         side: OrderSide,
         quantity: Decimal,
-        timestamp: datetime,
+        created_at: datetime,
         order_type: OrderType,
         reason: str,
         client_tag: str | None,
         stop_loss: Decimal | None,
         take_profit: Decimal | None,
+        limit_price: Decimal | None = None,
+        order_index: int | None = None,
     ) -> Order:
+        stored_limit_price = (
+            limit_price
+            if limit_price is not None and limit_price.is_finite() and limit_price > 0
+            else None
+        )
         order = Order(
             order_id=order_id,
             instrument_id=self._instrument.id,
             side=side,
             quantity=quantity,
             order_type=order_type,
-            created_at=timestamp,
+            created_at=created_at,
             status=OrderStatus.REJECTED,
+            limit_price=stored_limit_price,
             reason=reason,
             client_tag=client_tag,
             stop_loss=stop_loss,
             take_profit=take_profit,
         )
-        self._orders.append(order)
+        self._store_order(order, order_index)
         return order
 
     def _execute_order(
@@ -277,11 +512,14 @@ class BrokerSimulator:
         notional: Money,
         costs: CostBreakdown,
         timestamp: datetime,
+        created_at: datetime,
         order_type: OrderType,
         reason: str | None,
         client_tag: str | None,
         stop_loss: Decimal | None,
         take_profit: Decimal | None,
+        limit_price: Decimal | None = None,
+        order_index: int | None = None,
     ) -> Order:
         fill = Fill(
             order_id=order_id,
@@ -305,8 +543,9 @@ class BrokerSimulator:
             side=side,
             quantity=quantity,
             order_type=order_type,
-            created_at=timestamp,
+            created_at=created_at,
             status=OrderStatus.FILLED,
+            limit_price=limit_price,
             filled_quantity=quantity,
             avg_fill_price=fill_price,
             reason=reason,
@@ -314,9 +553,15 @@ class BrokerSimulator:
             stop_loss=stop_loss,
             take_profit=take_profit,
         )
-        self._orders.append(order)
+        self._store_order(order, order_index)
         self._fills.append(fill)
         return order
+
+    def _store_order(self, order: Order, order_index: int | None) -> None:
+        if order_index is None:
+            self._orders.append(order)
+        else:
+            self._orders[order_index] = order
 
     def _money(self, amount: Decimal) -> Money:
         return Money(_quantize(amount), self._quote_currency)
