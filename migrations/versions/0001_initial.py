@@ -10,6 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
+from marketlab.storage.models import DecimalNumeric
+
 # revision identifiers, used by Alembic.
 revision: str = '0001'
 down_revision: str | Sequence[str] | None = None
@@ -54,7 +56,7 @@ def upgrade() -> None:
     sa.Column('name', sa.String(), nullable=False),
     sa.Column('instrument_id', sa.String(), nullable=False),
     sa.Column('base_currency', sa.String(), nullable=False),
-    sa.Column('initial_cash', sa.Numeric(precision=28, scale=8), nullable=False),
+    sa.Column('initial_cash', DecimalNumeric(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
     sa.PrimaryKeyConstraint('id')
     )
@@ -81,23 +83,23 @@ def upgrade() -> None:
     sa.Column('instrument_id', sa.String(), nullable=False),
     sa.Column('side', sa.String(), nullable=False),
     sa.Column('order_type', sa.String(), nullable=False),
-    sa.Column('quantity', sa.Numeric(precision=28, scale=8), nullable=False),
-    sa.Column('limit_price', sa.Numeric(precision=28, scale=8), nullable=True),
+    sa.Column('quantity', DecimalNumeric(), nullable=False),
+    sa.Column('limit_price', DecimalNumeric(), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
     sa.Column('status', sa.String(), nullable=False),
-    sa.Column('filled_quantity', sa.Numeric(precision=28, scale=8), server_default=sa.text('0'), nullable=False),
-    sa.Column('avg_fill_price', sa.Numeric(precision=28, scale=8), nullable=True),
+    sa.Column('filled_quantity', DecimalNumeric(), server_default=sa.text('0'), nullable=False),
+    sa.Column('avg_fill_price', DecimalNumeric(), nullable=True),
     sa.Column('reason', sa.String(), nullable=True),
     sa.Column('client_tag', sa.String(), nullable=True),
-    sa.Column('stop_loss', sa.Numeric(precision=28, scale=8), nullable=True),
-    sa.Column('take_profit', sa.Numeric(precision=28, scale=8), nullable=True),
+    sa.Column('stop_loss', DecimalNumeric(), nullable=True),
+    sa.Column('take_profit', DecimalNumeric(), nullable=True),
     sa.Column('source', sa.String(), nullable=False),
-    sa.Column('fill_price', sa.Numeric(precision=28, scale=8), nullable=True),
+    sa.Column('fill_price', DecimalNumeric(), nullable=True),
     sa.Column('fill_timestamp', sa.DateTime(timezone=True), nullable=True),
-    sa.Column('commission', sa.Numeric(precision=28, scale=8), nullable=True),
-    sa.Column('exchange_fees', sa.Numeric(precision=28, scale=8), nullable=True),
-    sa.Column('slippage_cost', sa.Numeric(precision=28, scale=8), nullable=True),
-    sa.Column('costs_total', sa.Numeric(precision=28, scale=8), nullable=True),
+    sa.Column('commission', DecimalNumeric(), nullable=True),
+    sa.Column('exchange_fees', DecimalNumeric(), nullable=True),
+    sa.Column('slippage_cost', DecimalNumeric(), nullable=True),
+    sa.Column('costs_total', DecimalNumeric(), nullable=True),
     sa.ForeignKeyConstraint(['account_id'], ['paper_accounts.id'], ),
     sa.PrimaryKeyConstraint('seq')
     )

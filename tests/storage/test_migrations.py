@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 from alembic import command
+from alembic.autogenerate import compare_metadata
 from alembic.config import Config
+from alembic.migration import MigrationContext
 from sqlalchemy import create_engine, inspect
 
-from marketlab.storage.models import Base
+from marketlab.domain.money import Money
+from marketlab.storage.db import make_engine, make_session_factory
+from marketlab.storage.models import Base, DecimalNumeric
+from marketlab.storage.repositories import PaperRepository
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _TABLES = {
@@ -98,3 +104,39 @@ def test_env_var_overrides_config_url(tmp_path, monkeypatch):
     monkeypatch.delenv("MARKETLAB_DATABASE_URL", raising=False)
     assert "paper_accounts" in _table_names(env_url)
     assert "paper_accounts" not in _table_names(cfg_url)
+
+
+def test_migrated_schema_matches_orm_metadata(tmp_path, monkeypatch):
+    monkeypatch.delenv("MARKETLAB_DATABASE_URL", raising=False)
+    url = f"sqlite:///{tmp_path / 'parity.db'}"
+    command.upgrade(_config(url), "head")
+    engine = create_engine(url)
+    try:
+        with engine.connect() as connection:
+            context = MigrationContext.configure(connection)
+            assert compare_metadata(context, Base.metadata) == []
+    finally:
+        engine.dispose()
+
+
+def test_repository_roundtrip_against_migrated_schema(tmp_path, monkeypatch):
+    monkeypatch.delenv("MARKETLAB_DATABASE_URL", raising=False)
+    url = f"sqlite:///{tmp_path / 'repo.db'}"
+    command.upgrade(_config(url), "head")
+    engine = make_engine(url)
+    try:
+        repo = PaperRepository(make_session_factory(engine))
+        cash = Money(Decimal("9999999999.99999999"), "BRL")
+        acc = repo.create_account("Conta", "B3:PETR4", "BRL", cash)
+        assert acc.initial_cash == cash
+        assert repo.get_account(acc.id) == acc
+        assert repo.get_account(acc.id).initial_cash.amount == Decimal("9999999999.99999999")
+    finally:
+        engine.dispose()
+
+
+def test_decimal_numeric_dialect_variants():
+    from sqlalchemy.dialects import postgresql, sqlite
+
+    assert str(DecimalNumeric().load_dialect_impl(sqlite.dialect())) == "VARCHAR(64)"
+    assert str(DecimalNumeric().load_dialect_impl(postgresql.dialect())) == "NUMERIC(28, 8)"

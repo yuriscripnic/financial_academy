@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from marketlab.backtest.costs import CostBreakdown
 from marketlab.domain.execution import Fill, Order, OrderSide, OrderStatus, OrderType
@@ -590,4 +591,56 @@ def test_mentor_sqlite_naive_datetime_is_utc(tmp_path):
     review = repo.list_reviews()[0]
     assert review.created_at.tzinfo is not None
     assert review.created_at.utcoffset() == timedelta(0)
+
+
+def test_add_chat_unknown_review_id_rejected(tmp_path):
+    f = _factory(tmp_path)
+    repo = MentorRepository(f)
+    with pytest.raises(KeyError):
+        repo.add_chat("nonexistent", "user", "oi")
+    assert repo.list_chat() == []
+
+
+def test_sqlite_foreign_keys_enabled(tmp_path):
+    f = _factory(tmp_path)
+    with f() as session:
+        session.add(
+            MentorChatRow(
+                id="orphan",
+                review_id="missing-review",
+                created_at=_TS,
+                role="user",
+                content="oi",
+            )
+        )
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def test_sqlite_decimal_precision_exact_roundtrip(tmp_path):
+    f = _factory(tmp_path)
+    repo = PaperRepository(f)
+    high_cash = Money(Decimal("9999999999.99999999"), "BRL")
+    acc = repo.create_account("Conta", "B3:PETR4", "BRL", high_cash)
+    assert acc.initial_cash == high_cash
+    re_read = repo.get_account(acc.id)
+    assert re_read.initial_cash == acc.initial_cash
+    assert re_read.initial_cash.amount == Decimal("9999999999.99999999")
+
+    big = "1234567890.12345678"
+    costs = _costs(big, "0.00000001", "0.5", "1234567891.12345679")
+    order = _order("o1", quantity=big, filled_quantity=big, avg_fill_price=big)
+    fill = _fill("o1", quantity=big, price=big, costs=costs)
+    repo.add_order(acc.id, order, fill, source="manual")
+    got_order = repo.list_orders(acc.id)[0]
+    assert got_order.quantity == Decimal(big)
+    assert got_order.filled_quantity == Decimal(big)
+    assert got_order.avg_fill_price == Decimal(big)
+    got_fill = repo.list_fills(acc.id)[0]
+    assert got_fill.quantity == Decimal(big)
+    assert got_fill.price == Decimal(big)
+    assert got_fill.costs.commission.amount == Decimal(big)
+    assert got_fill.costs.exchange_fees.amount == Decimal("0.00000001")
+    assert got_fill.costs.slippage_cost.amount == Decimal("0.5")
+    assert got_fill.costs.total.amount == Decimal("1234567891.12345679")
 

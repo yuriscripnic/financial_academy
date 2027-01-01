@@ -1,15 +1,50 @@
 """SQLAlchemy ORM models for paper trading and mentor persistence.
 
-Monetary, quantity and price columns use ``Numeric(28, 8)``. Datetimes are
-stored with ``DateTime(timezone=True)`` and are always written as UTC; SQLite
-returns naive datetimes which repositories convert back to aware UTC.
+Monetary, quantity and price columns use :class:`DecimalNumeric`, which stores
+exact decimals as ``NUMERIC(28, 8)`` on PostgreSQL and as numeric text on
+SQLite (whose NUMERIC affinity otherwise stores values as binary floats and
+silently loses precision). Datetimes are stored with ``DateTime(timezone=True)``
+and are always written as UTC; SQLite returns naive datetimes which
+repositories convert back to aware UTC.
 """
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text, text
+from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
+
+
+class DecimalNumeric(TypeDecorator[Decimal]):
+    """Exact decimal column: ``Numeric(28, 8)`` except text storage on SQLite.
+
+    Values are bound as decimal strings on SQLite and parsed with
+    ``Decimal(str(value))`` on read, preserving all 28 integer digits and 8
+    fractional digits without binary-float rounding.
+    """
+
+    impl = Numeric(28, 8)
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect: Dialect) -> Any:
+        if dialect.name == "sqlite":
+            return dialect.type_descriptor(String(64))
+        return dialect.type_descriptor(Numeric(28, 8))
+
+    def process_bind_param(self, value: Decimal | None, dialect: Dialect) -> Any:
+        if value is None:
+            return None
+        if dialect.name == "sqlite":
+            return str(value)
+        return value
+
+    def process_result_value(self, value: Any, dialect: Dialect) -> Decimal | None:
+        if value is None:
+            return None
+        return Decimal(str(value))
 
 
 class Base(DeclarativeBase):
@@ -23,7 +58,7 @@ class PaperAccountRow(Base):
     name: Mapped[str] = mapped_column(String, nullable=False)
     instrument_id: Mapped[str] = mapped_column(String, nullable=False)
     base_currency: Mapped[str] = mapped_column(String, nullable=False)
-    initial_cash: Mapped[Decimal] = mapped_column(Numeric(28, 8), nullable=False)
+    initial_cash: Mapped[Decimal] = mapped_column(DecimalNumeric(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
@@ -38,25 +73,25 @@ class PaperOrderRow(Base):
     instrument_id: Mapped[str] = mapped_column(String, nullable=False)
     side: Mapped[str] = mapped_column(String, nullable=False)
     order_type: Mapped[str] = mapped_column(String, nullable=False)
-    quantity: Mapped[Decimal] = mapped_column(Numeric(28, 8), nullable=False)
-    limit_price: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
+    quantity: Mapped[Decimal] = mapped_column(DecimalNumeric(), nullable=False)
+    limit_price: Mapped[Decimal | None] = mapped_column(DecimalNumeric(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False)
     filled_quantity: Mapped[Decimal] = mapped_column(
-        Numeric(28, 8), nullable=False, default=Decimal("0"), server_default=text("0")
+        DecimalNumeric(), nullable=False, default=Decimal("0"), server_default=text("0")
     )
-    avg_fill_price: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
+    avg_fill_price: Mapped[Decimal | None] = mapped_column(DecimalNumeric(), nullable=True)
     reason: Mapped[str | None] = mapped_column(String, nullable=True)
     client_tag: Mapped[str | None] = mapped_column(String, nullable=True)
-    stop_loss: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
-    take_profit: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
+    stop_loss: Mapped[Decimal | None] = mapped_column(DecimalNumeric(), nullable=True)
+    take_profit: Mapped[Decimal | None] = mapped_column(DecimalNumeric(), nullable=True)
     source: Mapped[str] = mapped_column(String, nullable=False)
-    fill_price: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
+    fill_price: Mapped[Decimal | None] = mapped_column(DecimalNumeric(), nullable=True)
     fill_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    commission: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
-    exchange_fees: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
-    slippage_cost: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
-    costs_total: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
+    commission: Mapped[Decimal | None] = mapped_column(DecimalNumeric(), nullable=True)
+    exchange_fees: Mapped[Decimal | None] = mapped_column(DecimalNumeric(), nullable=True)
+    slippage_cost: Mapped[Decimal | None] = mapped_column(DecimalNumeric(), nullable=True)
+    costs_total: Mapped[Decimal | None] = mapped_column(DecimalNumeric(), nullable=True)
 
 
 class StrategyCursorRow(Base):

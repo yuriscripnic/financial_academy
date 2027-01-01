@@ -513,7 +513,10 @@ class MentorRepository:
             return records
 
     def add_chat(self, review_id: str | None, role: str, content: str) -> None:
+        """Persist one chat message, validating ``review_id`` when provided."""
         with self._session_factory() as session:
+            if review_id is not None and session.get(MentorReviewRow, review_id) is None:
+                raise KeyError(review_id)
             session.add(
                 MentorChatRow(
                     id=_new_id(),
