@@ -2,15 +2,17 @@
 
 Network calls only happen inside the "Executar backtest" button handler. If the
 optional CDI benchmark cannot be retrieved, the page shows a warning and runs
-the backtest without a benchmark; if the instrument, bars or corporate actions
-cannot be retrieved, the run is aborted with an error and no data is fabricated.
+the backtest without a benchmark. If the instrument or bars cannot be
+retrieved, the run is aborted with an error and no data is fabricated. If
+corporate actions are unsupported or unavailable from the provider, the
+backtest runs with an explicit price-return-only methodology note and warning.
 """
 
 from __future__ import annotations
 
 import math
 import types
-from datetime import UTC, date, datetime, time
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Union, get_args, get_origin
 
@@ -22,7 +24,12 @@ from pydantic import BaseModel
 from marketlab.analysis.benchmarks import cdi_equity_curve
 from marketlab.app.charts import equity_chart
 from marketlab.app.container import AppServices, build_services
-from marketlab.app.viewmodels import format_money, format_percent, provenance_rows
+from marketlab.app.viewmodels import (
+    date_range_to_utc_window,
+    format_money,
+    format_percent,
+    provenance_rows,
+)
 from marketlab.backtest.engine import run_backtest
 from marketlab.backtest.models import BacktestConfig
 from marketlab.backtest.report import BacktestReport, build_backtest_report
@@ -38,7 +45,11 @@ from marketlab.domain.risk import RiskConfig, SizingRule
 from marketlab.domain.sessions import get_calendar
 from marketlab.mentor.diagnostics import review_backtest, review_strategy_robustness
 from marketlab.mentor.models import ObservationKind, ReviewPacket
-from marketlab.ports.market_data import MacroSeries, ProviderError
+from marketlab.ports.market_data import (
+    DataUnavailableError,
+    MacroSeries,
+    ProviderError,
+)
 from marketlab.providers.bcb import SERIES_CDI_DAILY
 from marketlab.strategies import StrategyInfo, get_strategy, list_strategies
 
@@ -344,14 +355,15 @@ def _handle_run(
         st.error("Os limites de risco devem estar entre 0 e 1 (0 desativa o limite).")
         return
 
-    start_dt = datetime.combine(start_day, time(0, 0, 0), tzinfo=UTC)
-    end_dt = datetime.combine(end_day, time(23, 59, 59), tzinfo=UTC)
     cdi_series: MacroSeries | None = None
     try:
         instrument = services.router.get_instrument(instrument_id)
         if instrument is None:
             st.error(f"Instrumento desconhecido ou não suportado: {instrument_id}.")
             return
+        start_dt, end_dt = date_range_to_utc_window(
+            start_day, end_day, instrument.venue.timezone
+        )
         bars = services.router.get_bars(
             instrument_id, Timeframe.D1, start_dt, end_dt, AdjustmentPolicy.RAW
         )
@@ -372,16 +384,18 @@ def _handle_run(
                     "será executado sem benchmark."
                 )
                 cdi_series = None
-        try:
-            actions = services.router.get_corporate_actions(
-                instrument_id, start_day, end_day
-            )
-        except (ProviderError, DomainError, ValueError, httpx.HTTPError) as exc:
-            st.error(
-                "Não foi possível obter proventos e desdobramentos do instrumento: "
-                f"{exc}"
-            )
-            return
+        corporate_actions_unavailable = False
+        if not services.router.capabilities().supports_corporate_actions:
+            actions = []
+            corporate_actions_unavailable = True
+        else:
+            try:
+                actions = services.router.get_corporate_actions(
+                    instrument_id, start_day, end_day
+                )
+            except DataUnavailableError:
+                actions = []
+                corporate_actions_unavailable = True
         calendar = get_calendar(instrument.venue.calendar_name)
         risk = RiskConfig(
             sizing_rule=_SIZING_RULES[sizing_rule_label],
@@ -418,10 +432,21 @@ def _handle_run(
         )
         if benchmark_series is not None:
             report = build_backtest_report(
-                result, benchmark_equity=benchmark_series, benchmark_name="CDI"
+                result,
+                benchmark_equity=benchmark_series,
+                benchmark_name="CDI",
+                corporate_actions_unavailable=corporate_actions_unavailable,
             )
         else:
-            report = build_backtest_report(result)
+            report = build_backtest_report(
+                result, corporate_actions_unavailable=corporate_actions_unavailable
+            )
+        if corporate_actions_unavailable:
+            st.warning(
+                "Proventos e desdobramentos indisponíveis no provedor para este "
+                "instrumento: o resultado é retorno apenas de preço (price-return "
+                "only); dividendos e splits podem estar ausentes."
+            )
     except DataQualityError as exc:
         st.error(f"Os dados falharam na validação de qualidade: {exc}")
         return

@@ -570,6 +570,115 @@ def test_strategy_lab_cdi_failure_warns_and_runs_without_benchmark(monkeypatch):
     )
 
 
+def test_strategy_lab_corporate_actions_unavailable_runs_with_price_return_warning(
+    monkeypatch,
+):
+    _no_network(monkeypatch)
+    _fake_market_fixtures(monkeypatch)
+    monkeypatch.setattr(
+        BcbSgsProvider,
+        "get_series",
+        lambda self, series_id, start, end: _fake_cdi_series(),
+    )
+
+    def _fail(self, instrument_id, start, end):
+        raise DataUnavailableError("proventos indisponíveis")
+
+    monkeypatch.setattr(ProviderRouter, "get_corporate_actions", _fail)
+    at = AppTest.from_file(str(PAGES / "3_Strategy_Lab.py"), default_timeout=15).run()
+    next(w for w in at.text_input if w.key == "sl_instrument").set_value(
+        "CRYPTO:BTCUSDT"
+    )
+    _button(at, "Executar backtest").click().run()
+    assert not at.exception
+    report = at.session_state["last_backtest_report"]
+    joined_notes = " ".join(report.methodology_notes)
+    assert "price-return only" in joined_notes
+    assert "apenas de preço" in joined_notes
+    assert any("price-return" in warning.value for warning in at.warning)
+
+
+def test_strategy_lab_fetches_venue_local_date_window_for_xhkg(monkeypatch):
+    _no_network(monkeypatch)
+    _fake_market_fixtures(monkeypatch)
+    monkeypatch.setattr(
+        BcbSgsProvider,
+        "get_series",
+        lambda self, series_id, start, end: _fake_cdi_series(),
+    )
+    venue = Venue(
+        code="XHKG", name="HKEX", timezone="Asia/Hong_Kong", calendar_name="XHKG"
+    )
+    instrument = Instrument(
+        id="XHKG:0700",
+        symbol="0700",
+        name="Tencent",
+        asset_class=AssetClass.STOCK,
+        venue=venue,
+        quote_currency="HKD",
+    )
+    t0 = datetime(2024, 1, 1, 16, 0, tzinfo=UTC)
+    bars = tuple(
+        Bar(
+            instrument_id="XHKG:0700",
+            timeframe=Timeframe.D1,
+            open_time=t0 + timedelta(days=index),
+            open=Decimal("100") + Decimal(index % 5),
+            high=Decimal("101") + Decimal(index % 5),
+            low=Decimal("99") + Decimal(index % 5),
+            close=Decimal("100") + Decimal(index % 5),
+            volume=Decimal("100"),
+        )
+        for index in range(20)
+    )
+    ended = t0 + timedelta(days=19)
+    provenance = DataProvenance(
+        provider_id="fake",
+        fetched_at=t0,
+        requested_start=t0,
+        requested_end=ended,
+        actual_start=t0,
+        actual_end=ended,
+        delay_status=DelayStatus.END_OF_DAY,
+        adjustment=AdjustmentPolicy.RAW,
+    )
+    series = BarSeries(
+        instrument_id="XHKG:0700",
+        timeframe=Timeframe.D1,
+        bars=bars,
+        provenance=provenance,
+    )
+    captured: list[tuple[datetime, datetime]] = []
+
+    def _fake_get_bars(
+        self, instrument_id, timeframe, start, end, adjustment=AdjustmentPolicy.RAW
+    ):
+        captured.append((start, end))
+        return series
+
+    monkeypatch.setattr(
+        ProviderRouter,
+        "get_instrument",
+        lambda self, instrument_id: instrument if instrument_id == "XHKG:0700" else None,
+    )
+    monkeypatch.setattr(ProviderRouter, "get_bars", _fake_get_bars)
+    monkeypatch.setattr(
+        ProviderRouter, "get_corporate_actions", lambda self, instrument_id, start, end: []
+    )
+    at = AppTest.from_file(str(PAGES / "3_Strategy_Lab.py"), default_timeout=15).run()
+    next(w for w in at.text_input if w.key == "sl_instrument").set_value("XHKG:0700")
+    next(w for w in at.date_input if w.key == "sl_start").set_value(date(2024, 1, 2))
+    next(w for w in at.date_input if w.key == "sl_end").set_value(date(2024, 1, 20))
+    _button(at, "Executar backtest").click().run()
+    assert not at.exception
+    assert captured == [
+        (
+            datetime(2024, 1, 1, 16, 0, tzinfo=UTC),
+            datetime(2024, 1, 20, 15, 59, 59, 999999, tzinfo=UTC),
+        )
+    ]
+
+
 def test_strategy_lab_failed_run_clears_stale_report_and_packet(monkeypatch):
     _no_network(monkeypatch)
     report, benchmark = _stored_report()

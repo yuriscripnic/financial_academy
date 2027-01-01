@@ -277,6 +277,11 @@ caixa = comissão + taxas de exchange.
   (`ex_date`) do provedor, sem modelagem de data de registro/posse; no Estudo
   de Caso os dividendos são creditados em caixa e **não reinvestidos**; o
   paper trading não aplica proventos/desdobramentos automaticamente no MVP.
+  Quando o provedor não suporta ou não fornece eventos corporativos, o
+  backtest e o estudo de caso não abortam: o resultado é rotulado
+  explicitamente como **retorno apenas de preço (price-return only)**, pois
+  dividendos e splits podem estar ausentes. Dividendos sobre posições vendidas
+  que deixariam o caixa negativo são rejeitados com `DomainError`.
 - **Modelo de custos padrão é placeholder**: `assumption_zero_costs` zera
   custos até que o usuário adicione regras verificadas em `config/costs.toml`.
 - **Avisos `off_session` em barras diárias do Yahoo**: os timestamps diários

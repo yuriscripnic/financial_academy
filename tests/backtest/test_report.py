@@ -293,6 +293,17 @@ def test_empty_result_is_handled_defensively():
     assert rep.methodology_notes
 
 
+def test_corporate_actions_unavailable_adds_price_return_only_note():
+    res = _res()
+    default = build_backtest_report(res)
+    assert "price-return only" not in " ".join(default.methodology_notes).lower()
+    rep = build_backtest_report(res, corporate_actions_unavailable=True)
+    joined = " ".join(rep.methodology_notes)
+    assert "price-return only" in joined
+    assert "apenas de preço" in joined
+    assert "dividendos e splits" in joined.lower()
+
+
 def test_periods_per_year_validation_and_frozen_models():
     with pytest.raises(ValueError):
         build_backtest_report(_res(), periods_per_year=0)

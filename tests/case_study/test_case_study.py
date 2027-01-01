@@ -32,6 +32,7 @@ from marketlab.ports.market_data import (
     DataUnavailableError,
     MacroSeries,
     MacroSeriesPoint,
+    ProviderCapabilities,
     ProviderError,
     UnsupportedInstrumentError,
 )
@@ -87,17 +88,28 @@ class FakeProvider:
         *,
         get_instrument_error: Exception | None = None,
         get_bars_error: Exception | None = None,
+        actions_error: Exception | None = None,
+        supports_actions: bool = True,
     ) -> None:
         self._instrument = instrument
         self._bars = tuple(bars)
         self._actions = tuple(actions)
         self._get_instrument_error = get_instrument_error
         self._get_bars_error = get_bars_error
+        self._actions_error = actions_error
+        self._supports_actions = supports_actions
         self.bar_requests: list[tuple[str, Timeframe, datetime, datetime, AdjustmentPolicy]] = []
         self.action_requests: list[tuple[str, date, date]] = []
 
-    def capabilities(self) -> Any:  # pragma: no cover - unused by case study
-        raise NotImplementedError
+    def capabilities(self) -> ProviderCapabilities:
+        return ProviderCapabilities(
+            provider_id=self.provider_id,
+            asset_classes=frozenset(),
+            timeframes=frozenset(),
+            markets=frozenset(),
+            supports_quotes=False,
+            supports_corporate_actions=self._supports_actions,
+        )
 
     def search_instruments(self, query: str) -> list[Any]:  # pragma: no cover - unused
         raise NotImplementedError
@@ -139,6 +151,8 @@ class FakeProvider:
         self, instrument_id: str, start: date, end: date
     ) -> list[CorporateAction]:
         self.action_requests.append((instrument_id, start, end))
+        if self._actions_error is not None:
+            raise self._actions_error
         return [action for action in self._actions if action.instrument_id == instrument_id]
 
 
@@ -906,6 +920,93 @@ def test_provider_data_unavailable_on_range_raises_insufficient_data_error() -> 
             cost_schedule=ZERO_B3,
             reporting_currency="BRL",
         )
+
+
+def test_corporate_actions_data_unavailable_degrades_with_price_return_note() -> None:
+    instrument = _b3_instrument()
+    bars = [_b3_bar(date(2024, 1, 2), "10"), _b3_bar(date(2024, 1, 3), "12")]
+    provider = FakeProvider(
+        instrument,
+        bars,
+        actions=[_action(CorporateActionType.DIVIDEND, date(2024, 1, 3), "1", currency="BRL")],
+        actions_error=DataUnavailableError("corporate actions unavailable"),
+    )
+    res = run_case_study(
+        CaseStudyRequest(
+            instrument_id="B3:X",
+            amount=Money(Decimal("1000"), "BRL"),
+            start=date(2024, 1, 2),
+            end=date(2024, 1, 3),
+            benchmark_series_id=None,
+        ),
+        provider=provider,
+        macro=None,
+        fx=FakeFx({}),
+        cost_schedule=ZERO_B3,
+        reporting_currency="BRL",
+    )
+    assert res.dividends == []
+    assert res.cash_dividends == Money(Decimal("0"), "BRL")
+    assert res.final_value_native == Money(Decimal("1200"), "BRL")
+    joined = " ".join(res.methodology_notes)
+    assert "price-return only" in joined
+    assert "apenas de preço" in joined
+    assert "dividendos e splits" in joined.lower()
+
+
+def test_provider_without_corporate_action_support_is_labeled_price_return_only() -> None:
+    instrument = _b3_instrument()
+    bars = [_b3_bar(date(2024, 1, 2), "10"), _b3_bar(date(2024, 1, 3), "12")]
+    provider = FakeProvider(
+        instrument,
+        bars,
+        actions=[_action(CorporateActionType.DIVIDEND, date(2024, 1, 3), "1", currency="BRL")],
+        supports_actions=False,
+    )
+    res = run_case_study(
+        CaseStudyRequest(
+            instrument_id="B3:X",
+            amount=Money(Decimal("1000"), "BRL"),
+            start=date(2024, 1, 2),
+            end=date(2024, 1, 3),
+            benchmark_series_id=None,
+        ),
+        provider=provider,
+        macro=None,
+        fx=FakeFx({}),
+        cost_schedule=ZERO_B3,
+        reporting_currency="BRL",
+    )
+    assert res.dividends == []
+    assert provider.action_requests == []
+    joined = " ".join(res.methodology_notes)
+    assert "price-return only" in joined
+    assert "apenas de preço" in joined
+
+
+def test_normal_empty_corporate_actions_list_is_not_labeled_unavailable() -> None:
+    instrument = _b3_instrument()
+    bars = [_b3_bar(date(2024, 1, 2), "10"), _b3_bar(date(2024, 1, 3), "12")]
+    provider = FakeProvider(instrument, bars, actions=[])
+    res = run_case_study(
+        CaseStudyRequest(
+            instrument_id="B3:X",
+            amount=Money(Decimal("1000"), "BRL"),
+            start=date(2024, 1, 2),
+            end=date(2024, 1, 3),
+            benchmark_series_id=None,
+        ),
+        provider=provider,
+        macro=None,
+        fx=FakeFx({}),
+        cost_schedule=ZERO_B3,
+        reporting_currency="BRL",
+    )
+    assert provider.action_requests == [("B3:X", date(2024, 1, 2), date(2024, 1, 3))]
+    joined = " ".join(res.methodology_notes).lower()
+    assert "price-return only" not in joined
+    assert "apenas de preço" not in joined
+    assert "indisponível" not in joined
 
 
 def test_slippage_adjusts_execution_prices_and_units() -> None:

@@ -8,7 +8,8 @@ extra ``open_time_utc`` column holding ISO 8601 strings.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC
+from datetime import UTC, date, datetime, time, tzinfo
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -44,6 +45,25 @@ _TRADE_COLUMNS: tuple[str, ...] = (
     "entry_reason",
     "exit_reason",
 )
+
+
+def date_range_to_utc_window(
+    start: date, end: date, timezone_name: str
+) -> tuple[datetime, datetime]:
+    """Convert venue-local calendar dates to an inclusive UTC window.
+
+    ``start`` maps to 00:00 local time and ``end`` to 23:59:59.999999 local
+    time in ``timezone_name`` (``"24/7"`` is treated as UTC). Reversed ranges
+    raise :class:`ValueError`.
+    """
+    if start > end:
+        raise ValueError(
+            f"start date {start.isoformat()} must not be after end date {end.isoformat()}"
+        )
+    tz: tzinfo = UTC if timezone_name == "24/7" else ZoneInfo(timezone_name)
+    start_local = datetime.combine(start, time(0, 0), tzinfo=tz)
+    end_local = datetime.combine(end, time(23, 59, 59, 999999), tzinfo=tz)
+    return start_local.astimezone(UTC), end_local.astimezone(UTC)
 
 
 def bars_frame(bars: Sequence[Bar]) -> pd.DataFrame:

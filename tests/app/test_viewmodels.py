@@ -6,8 +6,14 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pandas as pd
+import pytest
 
-from marketlab.app.viewmodels import bars_frame, provenance_rows, study_summary_rows
+from marketlab.app.viewmodels import (
+    bars_frame,
+    date_range_to_utc_window,
+    provenance_rows,
+    study_summary_rows,
+)
 from marketlab.case_study.service import (
     BenchmarkResult,
     CaseStudyRequest,
@@ -263,3 +269,33 @@ def test_study_summary_rows_benchmark_and_missing_annualized():
     assert "10.50%" in values["Benchmark"]
     assert "12" in values["Benchmark"]
     assert values["Retorno anualizado (%)"] == "n/d"
+
+
+def test_date_range_to_utc_window_asia_hong_kong():
+    start, end = date_range_to_utc_window(
+        date(2024, 1, 2), date(2024, 1, 2), "Asia/Hong_Kong"
+    )
+    assert start == datetime(2024, 1, 1, 16, 0, tzinfo=UTC)
+    assert end == datetime(2024, 1, 2, 15, 59, 59, 999999, tzinfo=UTC)
+
+
+def test_date_range_to_utc_window_sao_paulo():
+    start, end = date_range_to_utc_window(
+        date(2024, 1, 2), date(2024, 1, 3), "America/Sao_Paulo"
+    )
+    assert start == datetime(2024, 1, 2, 3, 0, tzinfo=UTC)
+    assert end == datetime(2024, 1, 4, 2, 59, 59, 999999, tzinfo=UTC)
+
+
+def test_date_range_to_utc_window_utc_and_247():
+    expected = (
+        datetime(2024, 1, 2, 0, 0, tzinfo=UTC),
+        datetime(2024, 1, 2, 23, 59, 59, 999999, tzinfo=UTC),
+    )
+    assert date_range_to_utc_window(date(2024, 1, 2), date(2024, 1, 2), "UTC") == expected
+    assert date_range_to_utc_window(date(2024, 1, 2), date(2024, 1, 2), "24/7") == expected
+
+
+def test_date_range_to_utc_window_rejects_reversed_range():
+    with pytest.raises(ValueError):
+        date_range_to_utc_window(date(2024, 1, 3), date(2024, 1, 2), "UTC")

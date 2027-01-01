@@ -31,7 +31,10 @@ preventing hidden price manipulation, and forbids mixing adjustment policies.
    equals `ex_date`, splitting before dividends on the same date:
    - **Dividends** credit cash `quantity × value` (long receives; a short
      position pays because its quantity is negative). A dividend is not a
-     trade and does not change average price.
+     trade and does not change average price. If the resulting cash would be
+     negative (e.g. a short position with insufficient cash), the dividend
+     raises `DomainError` (`insufficient_cash_for_dividend`) and leaves cash,
+     position and trades unchanged.
    - **Splits** multiply quantity, divide average price and divide open
      stop-loss/take-profit levels by the split ratio, leaving equity unchanged.
 3. **Case studies** apply splits to units and credit dividends as cash (never
@@ -39,13 +42,13 @@ preventing hidden price manipulation, and forbids mixing adjustment policies.
    costs and FX conversions recorded explicitly.
 4. **Never fabricate corporate actions.** Binance returns no actions (spot
    crypto has none); Yahoo actions come from its `Dividends`/`Stock Splits`
-   columns. If provider action data is unavailable or incomplete, the result
-   must be understood and labeled as price-return only. The design calls for
-   an explicit price-return-only label in report methodology notes; in the
-   current implementation methodology notes always state that provider actions
-   are applied and execution is RAW, but the explicit conditional
-   "price-return only" label is still tracked as a follow-up in
-   `docs/roadmap.md`.
+   columns. If the provider reports `supports_corporate_actions=False` or
+   raises `DataUnavailableError`, backtests and case studies do not abort:
+   actions are treated as empty and the methodology notes explicitly label the
+   result as **price-return only / apenas de preço**, noting that dividends
+   and splits may be missing (Strategy Lab also shows a warning). A normal
+   empty actions list from a provider that supports corporate actions is not
+   labeled as unavailable.
 5. Strategies see raw bar history; no adjusted series is passed to execution
    or broker accounting.
 
@@ -74,6 +77,9 @@ Negative / limits:
   automatically.
 - Provider action coverage varies (Yahoo only, cripto none); results for
   instruments with missing actions are price-return.
+- Short positions with insufficient cash to pay a dividend raise
+  `DomainError` (`insufficient_cash_for_dividend`) and stay unchanged rather
+  than allowing negative cash.
 - Splits are applied to the held net position; no separate lot-level tracking
   exists.
 

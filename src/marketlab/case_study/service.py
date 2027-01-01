@@ -41,6 +41,7 @@ from marketlab.domain.instruments import Instrument
 from marketlab.domain.market_data import (
     AdjustmentPolicy,
     Bar,
+    CorporateAction,
     CorporateActionType,
     DataProvenance,
     Timeframe,
@@ -320,7 +321,20 @@ def run_case_study(
         raise DomainError("invested amount in reporting currency must be positive")
 
     # Corporate actions with entry_date < ex_date <= exit_date; splits first.
-    actions = provider.get_corporate_actions(request.instrument_id, request.start, request.end)
+    # Unsupported or unavailable provider action data degrades explicitly to a
+    # price-return-only result instead of aborting the study.
+    corporate_actions_unavailable = False
+    if not provider.capabilities().supports_corporate_actions:
+        actions: list[CorporateAction] = []
+        corporate_actions_unavailable = True
+    else:
+        try:
+            actions = provider.get_corporate_actions(
+                request.instrument_id, request.start, request.end
+            )
+        except DataUnavailableError:
+            actions = []
+            corporate_actions_unavailable = True
     in_window = [action for action in actions if entry_date < action.ex_date <= exit_date]
     type_rank = {
         CorporateActionType.SPLIT: 0,
@@ -443,6 +457,15 @@ def run_case_study(
                 )
 
 
+    corporate_action_notes: list[str] = []
+    if corporate_actions_unavailable:
+        corporate_action_notes.append(
+            "Proventos e desdobramentos indisponíveis no provedor para este intervalo "
+            "(suporte a eventos corporativos ausente ou consulta sem resposta); o "
+            "resultado é retorno apenas de preço (price-return only): dividendos e "
+            "splits podem estar ausentes do cálculo."
+        )
+
     notes = [
         (
             "Regras de entrada/saída: entrada no fechamento da primeira barra D1 do intervalo "
@@ -487,6 +510,7 @@ def run_case_study(
             "nem reinvestimento."
         ),
         *benchmark_notes,
+        *corporate_action_notes,
         (
             "Limitações: não considera impostos nem retenção na fonte (sem taxes/withholding); "
             "apenas aporte único (lump-sum); sem dados intradiários (no intraday); datas de "

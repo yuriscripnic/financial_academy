@@ -73,6 +73,27 @@ def test_corporate_actions_and_mark_to_market():
     assert short.cash == Money(Decimal("1950"), "BRL")
 
 
+def test_short_dividend_exceeding_cash_raises_and_leaves_state_unchanged():
+    s = BrokerSimulator(_inst(shortable=True), ZERO, get_calendar("BVMF"), Money(Decimal("1000"), "BRL"))
+    s.submit_market_order(OrderSide.SELL, Decimal("100"), Decimal("10"), _ts(2))
+    assert s.cash == Money(Decimal("2000"), "BRL")
+    assert s.position is not None and s.position.quantity == Decimal("-100")
+    dividend = CorporateAction(
+        id="d-big",
+        instrument_id="B3:X",
+        action_type=CorporateActionType.DIVIDEND,
+        ex_date=date(2024, 1, 3),
+        value=Decimal("30"),
+        currency="BRL",
+        source="t",
+    )
+    with pytest.raises(DomainError, match="insufficient_cash_for_dividend"):
+        s.apply_corporate_action(dividend)
+    assert s.cash == Money(Decimal("2000"), "BRL")
+    assert s.position is not None and s.position.quantity == Decimal("-100")
+    assert s.trades == []
+
+
 def test_order_and_fill_records_with_slippage_costs():
     model = CostModel(
         model_id="m",

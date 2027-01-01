@@ -876,7 +876,9 @@ class BrokerSimulator:
         Actions targeting another instrument raise :class:`DomainError`.
         Dividend currency must match the instrument quote currency. When flat
         the action is validated but leaves state unchanged; no trade is
-        recorded for dividends.
+        recorded for dividends. A dividend that would make cash negative
+        (e.g. a short position with insufficient cash) raises
+        :class:`DomainError` before any state is mutated.
         """
         if action.instrument_id != self._instrument.id:
             raise DomainError(
@@ -892,7 +894,14 @@ class BrokerSimulator:
             if self._position is None:
                 return
             delta = _quantize(self._position.quantity * action.value)
-            self._cash = self._money(self._cash.amount + delta)
+            new_cash = self._cash.amount + delta
+            if new_cash < 0:
+                raise DomainError(
+                    "insufficient_cash_for_dividend: dividend charge "
+                    f"{abs(delta)} {self._quote_currency} would make cash negative "
+                    f"(current cash {self._cash.amount} {self._quote_currency})"
+                )
+            self._cash = self._money(new_cash)
             return
         if action.action_type is CorporateActionType.SPLIT:
             if self._position is None:

@@ -26,6 +26,7 @@ from marketlab.domain.money import Money
 from marketlab.ports.market_data import UnsupportedInstrumentError
 from marketlab.providers.bcb import BcbFxRateProvider, BcbSgsProvider
 from marketlab.providers.cached import CachedMarketDataProvider
+from marketlab.providers.router import ProviderRouter
 from marketlab.providers.yahoo import YFinanceClient
 
 APP_DIR = Path(__file__).resolve().parents[2] / "src/marketlab/app"
@@ -231,6 +232,51 @@ def _stored_explorer_series() -> BarSeries:
         bars=bars,
         provenance=provenance,
     )
+
+
+def test_explorer_fetches_venue_local_date_window_for_xhkg(monkeypatch):
+    _no_network(monkeypatch)
+    venue = Venue(
+        code="XHKG", name="HKEX", timezone="Asia/Hong_Kong", calendar_name="XHKG"
+    )
+    instrument = Instrument(
+        id="XHKG:0700",
+        symbol="0700",
+        name="Tencent",
+        asset_class=AssetClass.STOCK,
+        venue=venue,
+        quote_currency="HKD",
+    )
+    series = _stored_explorer_series().model_copy(
+        update={"instrument_id": "XHKG:0700", "bars": ()}
+    )
+    captured: list[tuple[datetime, datetime]] = []
+
+    def _fake_get_bars(
+        self, instrument_id, timeframe, start, end, adjustment=AdjustmentPolicy.RAW
+    ):
+        captured.append((start, end))
+        return series
+
+    monkeypatch.setattr(
+        ProviderRouter,
+        "get_instrument",
+        lambda self, instrument_id: instrument if instrument_id == "XHKG:0700" else None,
+    )
+    monkeypatch.setattr(ProviderRouter, "get_bars", _fake_get_bars)
+
+    at = AppTest.from_file(str(PAGES / "1_Explorer.py"), default_timeout=15).run()
+    _text_input(at, "explorer_instrument").set_value("XHKG:0700")
+    next(w for w in at.date_input if w.key == "explorer_start").set_value(date(2024, 1, 2))
+    next(w for w in at.date_input if w.key == "explorer_end").set_value(date(2024, 1, 2))
+    _button(at, "Buscar dados").click().run()
+    assert not at.exception
+    assert captured == [
+        (
+            datetime(2024, 1, 1, 16, 0, tzinfo=UTC),
+            datetime(2024, 1, 2, 15, 59, 59, 999999, tzinfo=UTC),
+        )
+    ]
 
 
 def test_explorer_rerun_renders_stored_series_without_fetch(monkeypatch):

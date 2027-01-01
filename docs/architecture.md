@@ -445,10 +445,11 @@ fabricates prices: callers supply reference price and explicit timestamp.
   commission, exchange fees, slippage and total.
 - **Corporate actions** (`apply_corporate_action`): dividends credit cash
   `quantity × value` on the ex-date (a short pays, since quantity is
-  negative); splits adjust quantity, average price and stop/target levels
-  proportionally. Engine applies splits before dividends on the same date.
-  Validation rejects actions for other instruments and dividend currency
-  mismatches.
+  negative; a charge that would make cash negative raises `DomainError` and
+  leaves state unchanged); splits adjust quantity, average price and
+  stop/target levels proportionally. Engine applies splits before dividends on
+  the same date. Validation rejects actions for other instruments and
+  dividend currency mismatches.
 - **Paper replay**: `replay_fill` re-applies a persisted fill verbatim (price,
   quantity, costs, timestamp) to reconstruct state; `fill_open_order` executes a
   pending limit order; `record_rejection` persists rejected orders.

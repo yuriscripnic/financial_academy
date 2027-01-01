@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time
+from datetime import date, datetime
 
 import httpx
 import pandas as pd
@@ -11,7 +11,11 @@ import streamlit as st
 from marketlab.analysis.indicators import bollinger_bands, ema, sma
 from marketlab.app.charts import price_chart
 from marketlab.app.container import AppServices, build_services
-from marketlab.app.viewmodels import bars_frame, provenance_rows
+from marketlab.app.viewmodels import (
+    bars_frame,
+    date_range_to_utc_window,
+    provenance_rows,
+)
 from marketlab.domain.errors import DomainError
 from marketlab.domain.market_data import AdjustmentPolicy, BarSeries, Timeframe
 from marketlab.ports.market_data import ProviderError
@@ -174,20 +178,25 @@ def main() -> None:
         if start_day > end_day:
             st.error("A data inicial deve ser anterior ou igual à data final.")
         else:
-            start_dt = datetime.combine(start_day, time(0, 0, 0), tzinfo=UTC)
-            end_dt = datetime.combine(end_day, time(23, 59, 59), tzinfo=UTC)
+            cleaned_id = instrument_id.strip()
             try:
-                series = services.router.get_bars(
-                    instrument_id.strip(),
-                    _TIMEFRAMES[timeframe_label],
-                    start_dt,
-                    end_dt,
-                    AdjustmentPolicy.RAW,
-                )
+                instrument = services.router.get_instrument(cleaned_id)
+                if instrument is None:
+                    st.error(f"Instrumento desconhecido ou não suportado: {cleaned_id}.")
+                else:
+                    start_dt, end_dt = date_range_to_utc_window(
+                        start_day, end_day, instrument.venue.timezone
+                    )
+                    series = services.router.get_bars(
+                        cleaned_id,
+                        _TIMEFRAMES[timeframe_label],
+                        start_dt,
+                        end_dt,
+                        AdjustmentPolicy.RAW,
+                    )
+                    st.session_state["last_explorer_series"] = series
             except (ProviderError, DomainError, ValueError, httpx.HTTPError) as exc:
                 st.error(f"Não foi possível obter os dados solicitados: {exc}")
-            else:
-                st.session_state["last_explorer_series"] = series
 
     stored_series = st.session_state.get("last_explorer_series")
     if stored_series is not None:

@@ -151,9 +151,9 @@ verified gaps in the implementation):
 - **Corporate actions in paper trading**: the paper service does not fetch or
   apply dividends/splits; backtest and case study do. Record-date modeling is
   not implemented (ex-date only), case-study dividends are not reinvested,
-  and an explicit "price-return only" label when provider action data is
-  missing is still a follow-up (reports currently always state that actions
-  supplied by the provider are applied on raw prices).
+  and when provider action data is unsupported or unavailable the backtest and
+  case study degrade with an explicit "price-return only / apenas de preço"
+  methodology note (and a Strategy Lab warning) instead of aborting.
 - **Short borrow cost accrual**: `borrow_cost_annual` is required/validated for
   shortable instruments but not accrued by the broker; no long margin
   borrowing. Shorts are disallowed on non-shortable instruments (crypto, B3

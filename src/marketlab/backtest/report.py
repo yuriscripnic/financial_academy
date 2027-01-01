@@ -107,7 +107,9 @@ def _align_benchmark(series: pd.Series, equity_index: pd.DatetimeIndex) -> pd.Se
     return aligned.dropna()
 
 
-def _methodology_notes(result: BacktestResult) -> list[str]:
+def _methodology_notes(
+    result: BacktestResult, *, corporate_actions_unavailable: bool = False
+) -> list[str]:
     model = result.cost_model
     notes = [
         (
@@ -140,6 +142,12 @@ def _methodology_notes(result: BacktestResult) -> list[str]:
             "Modelo de custos específico do instrumento (não é um modelo padrão de "
             "contingência)."
         )
+    if corporate_actions_unavailable:
+        notes.append(
+            "Proventos e desdobramentos indisponíveis no provedor: o resultado é "
+            "retorno apenas de preço (price-return only); dividendos e splits podem "
+            "estar ausentes do cálculo."
+        )
     notes.append(
         "Limitações: impostos e tributos não são modelados; há viés de sobrevivência "
         "porque o universo usa instrumentos listados atualmente; métricas de retorno e "
@@ -155,6 +163,7 @@ def build_backtest_report(
     benchmark_equity: pd.Series | None = None,
     benchmark_name: str | None = None,
     periods_per_year: int = 252,
+    corporate_actions_unavailable: bool = False,
 ) -> BacktestReport:
     """Build an immutable report from a backtest result.
 
@@ -162,6 +171,8 @@ def build_backtest_report(
     the equity curve; it is forward-filled onto the equity timestamps before
     its first/last values are compared. ``periods_per_year`` must be an
     integer >= 1 and controls the annualization of volatility and ratios.
+    When ``corporate_actions_unavailable`` is true, a methodology note labels
+    the result as price-return only.
     """
     _validate_periods_per_year(periods_per_year)
     curve = result.equity_curve
@@ -266,5 +277,7 @@ def build_backtest_report(
         ),
         buy_and_hold=buy_and_hold,
         benchmark=benchmark,
-        methodology_notes=_methodology_notes(result),
+        methodology_notes=_methodology_notes(
+            result, corporate_actions_unavailable=corporate_actions_unavailable
+        ),
     )
