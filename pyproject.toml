@@ -17,6 +17,7 @@ dependencies = [
     "duckdb",
     "pyarrow",
     "sqlalchemy>=2",
+    "alembic",
     "exchange-calendars",
     "yfinance",
     "httpx",

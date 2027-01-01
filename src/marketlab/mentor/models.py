@@ -79,3 +79,33 @@ class ReviewPacket(BaseModel):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("generated_at must be timezone-aware")
         return value.astimezone(UTC)
+
+
+class LearningProfile(BaseModel):
+    """Self-declared learner profile used to tailor mentor explanations."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    experience_level: Literal["beginner", "intermediate", "advanced"] = "beginner"
+    goals: list[str] = Field(default_factory=list)
+    self_declared_risk_tolerance: Literal["low", "medium", "high"] = "medium"
+    topics_studied: list[str] = Field(default_factory=list)
+
+
+class JournalEntry(BaseModel):
+    """A timestamped learning-journal note about a subject."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str
+    created_at: datetime
+    subject_type: str
+    subject_id: str
+    note: str
+
+    @field_validator("created_at")
+    @classmethod
+    def _check_created_at(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("created_at must be timezone-aware")
+        return value.astimezone(UTC)
