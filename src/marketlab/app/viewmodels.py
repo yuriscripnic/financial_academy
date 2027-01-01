@@ -13,10 +13,37 @@ from datetime import UTC
 import pandas as pd
 
 from marketlab.case_study.service import CaseStudyResult
+from marketlab.domain.execution import Order, Trade
 from marketlab.domain.market_data import Bar, BarSeries, DataProvenance
 from marketlab.domain.money import Money
 
 _PRICE_COLUMNS: tuple[str, ...] = ("open", "high", "low", "close", "volume")
+_ORDER_COLUMNS: tuple[str, ...] = (
+    "status",
+    "side",
+    "type",
+    "quantity",
+    "filled_quantity",
+    "avg_fill_price",
+    "limit_price",
+    "reason",
+    "created_at",
+    "client_tag",
+)
+_TRADE_COLUMNS: tuple[str, ...] = (
+    "instrument_id",
+    "side",
+    "entry_time",
+    "exit_time",
+    "entry_price",
+    "exit_price",
+    "quantity",
+    "gross_pnl",
+    "costs",
+    "pnl",
+    "entry_reason",
+    "exit_reason",
+)
 
 
 def bars_frame(bars: Sequence[Bar]) -> pd.DataFrame:
@@ -116,3 +143,65 @@ def study_summary_rows(result: CaseStudyResult) -> list[tuple[str, str]]:
             )
         )
     return rows
+
+
+def orders_frame(orders: Sequence[Order]) -> pd.DataFrame:
+    """Convert orders to a deterministic DataFrame for display.
+
+    Enum fields (``status``, ``side``, ``type``) use their string values,
+    ``created_at`` is an ISO 8601 string, Decimal amounts are rendered as exact
+    strings and missing optional values become empty strings. Empty input
+    yields an empty DataFrame with the full column set.
+    """
+    if not orders:
+        return pd.DataFrame(columns=list(_ORDER_COLUMNS))
+    rows = [
+        {
+            "status": order.status.value,
+            "side": order.side.value,
+            "type": order.order_type.value,
+            "quantity": str(order.quantity),
+            "filled_quantity": str(order.filled_quantity),
+            "avg_fill_price": (
+                "" if order.avg_fill_price is None else str(order.avg_fill_price)
+            ),
+            "limit_price": (
+                "" if order.limit_price is None else str(order.limit_price)
+            ),
+            "reason": order.reason or "",
+            "created_at": order.created_at.isoformat(),
+            "client_tag": order.client_tag or "",
+        }
+        for order in orders
+    ]
+    return pd.DataFrame(rows, columns=list(_ORDER_COLUMNS))
+
+
+def trades_frame(trades: Sequence[Trade]) -> pd.DataFrame:
+    """Convert completed paper trades to a deterministic DataFrame.
+
+    ``side`` uses the entry side string value, timestamps are ISO 8601
+    strings, prices/quantities are exact strings and money amounts are
+    formatted as ``<amount> <CURRENCY>`` via :func:`format_money`. Empty input
+    yields an empty DataFrame with the full column set.
+    """
+    if not trades:
+        return pd.DataFrame(columns=list(_TRADE_COLUMNS))
+    rows = [
+        {
+            "instrument_id": trade.instrument_id,
+            "side": trade.side.value,
+            "entry_time": trade.entry_time.isoformat(),
+            "exit_time": trade.exit_time.isoformat(),
+            "entry_price": str(trade.entry_price),
+            "exit_price": str(trade.exit_price),
+            "quantity": str(trade.quantity),
+            "gross_pnl": format_money(trade.gross_pnl),
+            "costs": format_money(trade.costs),
+            "pnl": format_money(trade.pnl),
+            "entry_reason": trade.entry_reason or "",
+            "exit_reason": trade.exit_reason or "",
+        }
+        for trade in trades
+    ]
+    return pd.DataFrame(rows, columns=list(_TRADE_COLUMNS))
