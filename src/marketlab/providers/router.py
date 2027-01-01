@@ -55,9 +55,18 @@ class ProviderRouter:
             )
         return provider
 
+    def _unique_providers(self) -> list[MarketDataProvider]:
+        seen: set[int] = set()
+        providers: list[MarketDataProvider] = []
+        for provider in self._by_namespace.values():
+            if id(provider) in seen:
+                continue
+            seen.add(id(provider))
+            providers.append(provider)
+        return providers
+
     def capabilities(self) -> ProviderCapabilities:
-        delegates = list(self._by_namespace.values())
-        capabilities = [provider.capabilities() for provider in delegates]
+        capabilities = [provider.capabilities() for provider in self._unique_providers()]
         return ProviderCapabilities(
             provider_id=self.provider_id,
             asset_classes=frozenset().union(
@@ -74,7 +83,7 @@ class ProviderRouter:
     def search_instruments(self, query: str) -> list[InstrumentSummary]:
         results: list[InstrumentSummary] = []
         seen: set[str] = set()
-        for provider in self._by_namespace.values():
+        for provider in self._unique_providers():
             for summary in provider.search_instruments(query):
                 if summary.id in seen:
                     continue

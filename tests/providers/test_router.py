@@ -88,8 +88,10 @@ class FakeProvider:
         self.instrument = instrument
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
         self.searches: list[str] = []
+        self.capabilities_calls = 0
 
     def capabilities(self) -> ProviderCapabilities:
+        self.capabilities_calls += 1
         return self._caps
 
     def search_instruments(self, query: str) -> list[InstrumentSummary]:
@@ -274,3 +276,24 @@ def test_router_empty_provider_map_capabilities():
     assert caps.supports_quotes is False
     assert caps.supports_corporate_actions is False
     assert ProviderRouter({}).search_instruments("x") == []
+
+
+def test_router_deduplicates_shared_delegate_for_search_and_capabilities():
+    summary = InstrumentSummary(
+        id="B3:PETR4",
+        symbol="PETR4",
+        name="Petrobras PN",
+        asset_class=AssetClass.STOCK,
+        venue_code="B3",
+        quote_currency="BRL",
+    )
+    shared = FakeProvider("shared", search_results=[summary])
+    r = ProviderRouter({"B3": shared, "NASDAQ": shared, "NYSE": shared})
+
+    results = r.search_instruments("petr")
+    assert [item.id for item in results] == ["B3:PETR4"]
+    assert shared.searches == ["petr"]
+
+    caps = r.capabilities()
+    assert caps.provider_id == "router"
+    assert shared.capabilities_calls == 1

@@ -173,22 +173,26 @@ def main() -> None:
         end_day = _as_date(end_date)
         if start_day > end_day:
             st.error("A data inicial deve ser anterior ou igual à data final.")
-            return
-        start_dt = datetime.combine(start_day, time(0, 0, 0), tzinfo=UTC)
-        end_dt = datetime.combine(end_day, time(23, 59, 59), tzinfo=UTC)
-        try:
-            series = services.router.get_bars(
-                instrument_id.strip(),
-                _TIMEFRAMES[timeframe_label],
-                start_dt,
-                end_dt,
-                AdjustmentPolicy.RAW,
-            )
-        except (ProviderError, DomainError, ValueError, httpx.HTTPError) as exc:
-            st.error(f"Não foi possível obter os dados solicitados: {exc}")
-            return
+        else:
+            start_dt = datetime.combine(start_day, time(0, 0, 0), tzinfo=UTC)
+            end_dt = datetime.combine(end_day, time(23, 59, 59), tzinfo=UTC)
+            try:
+                series = services.router.get_bars(
+                    instrument_id.strip(),
+                    _TIMEFRAMES[timeframe_label],
+                    start_dt,
+                    end_dt,
+                    AdjustmentPolicy.RAW,
+                )
+            except (ProviderError, DomainError, ValueError, httpx.HTTPError) as exc:
+                st.error(f"Não foi possível obter os dados solicitados: {exc}")
+            else:
+                st.session_state["last_explorer_series"] = series
+
+    stored_series = st.session_state.get("last_explorer_series")
+    if stored_series is not None:
         _render_series(
-            series, use_sma, sma_period, use_ema, ema_period,
+            stored_series, use_sma, sma_period, use_ema, ema_period,
             use_bollinger, bollinger_period, bollinger_std,
         )
 

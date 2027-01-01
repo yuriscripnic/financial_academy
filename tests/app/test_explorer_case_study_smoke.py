@@ -14,7 +14,14 @@ from marketlab.app.container import AppServices, build_services
 from marketlab.case_study.service import CaseStudyRequest, CaseStudyResult
 from marketlab.config import Settings
 from marketlab.domain.instruments import AssetClass, Instrument, Venue
-from marketlab.domain.market_data import AdjustmentPolicy, DataProvenance, DelayStatus
+from marketlab.domain.market_data import (
+    AdjustmentPolicy,
+    Bar,
+    BarSeries,
+    DataProvenance,
+    DelayStatus,
+    Timeframe,
+)
 from marketlab.domain.money import Money
 from marketlab.ports.market_data import UnsupportedInstrumentError
 from marketlab.providers.bcb import BcbFxRateProvider, BcbSgsProvider
@@ -53,7 +60,7 @@ def test_explorer_page_renders_without_error_and_no_network(monkeypatch):
     _no_network(monkeypatch)
     at = AppTest.from_file(str(PAGES / "1_Explorer.py"), default_timeout=15).run()
     assert not at.exception
-    assert "last_explorer" not in at.session_state
+    assert "last_explorer_series" not in at.session_state
 
 
 def test_case_study_page_initial_render_does_not_fetch(monkeypatch):
@@ -74,7 +81,7 @@ def test_explorer_button_unknown_namespace_shows_error():
     _button(at, "Buscar dados").click().run()
     assert not at.exception
     assert len(at.error) >= 1
-    assert "last_explorer" not in at.session_state
+    assert "last_explorer_series" not in at.session_state
 
 
 def test_case_study_button_unknown_namespace_shows_error():
@@ -190,3 +197,51 @@ def test_case_study_rerun_renders_stored_result_without_fetch(monkeypatch):
         assert expected in headers
     assert len(at.dataframe) == 2
     assert len(at.info) >= 4
+
+
+def _stored_explorer_series() -> BarSeries:
+    now = datetime(2024, 1, 2, 13, tzinfo=UTC)
+    provenance = DataProvenance(
+        provider_id="yahoo",
+        fetched_at=now,
+        requested_start=now,
+        requested_end=now,
+        actual_start=now,
+        actual_end=now,
+        timezone="America/Sao_Paulo",
+        delay_status=DelayStatus.END_OF_DAY,
+        adjustment=AdjustmentPolicy.RAW,
+    )
+    bars = tuple(
+        Bar(
+            instrument_id="B3:PETR4",
+            timeframe=Timeframe.D1,
+            open_time=now.replace(day=day),
+            open=Decimal("10"),
+            high=Decimal("11"),
+            low=Decimal("9"),
+            close=Decimal("10.5"),
+            volume=Decimal("100"),
+        )
+        for day in (2, 3)
+    )
+    return BarSeries(
+        instrument_id="B3:PETR4",
+        timeframe=Timeframe.D1,
+        bars=bars,
+        provenance=provenance,
+    )
+
+
+def test_explorer_rerun_renders_stored_series_without_fetch(monkeypatch):
+    _no_network(monkeypatch)
+    at = AppTest.from_file(str(PAGES / "1_Explorer.py"), default_timeout=15)
+    series = _stored_explorer_series()
+    at.session_state["last_explorer_series"] = series
+    at.run()
+    assert not at.exception
+    headers = [subheader.value for subheader in at.subheader]
+    assert "Proveniência dos dados" in headers
+    assert "Barras" in headers
+    assert len(at.dataframe) >= 2
+    assert at.session_state["last_explorer_series"] is series
