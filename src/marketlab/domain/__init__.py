@@ -1,6 +1,7 @@
 """Domain models and invariants for Financial Market Lab."""
 
-from marketlab.domain.errors import CurrencyMismatchError, DomainError
+from marketlab.domain.errors import CurrencyMismatchError, DomainError, MissingCostModelError
+from marketlab.domain.execution import CostBreakdown, OrderSide
 from marketlab.domain.instruments import (
     AssetClass,
     ExerciseStyle,
@@ -13,8 +14,11 @@ from marketlab.domain.money import FxConversion, FxRate, Money, convert_money
 
 __all__ = [
     "AssetClass",
+    "CostBreakdown",
     "CurrencyMismatchError",
     "DomainError",
+    "MissingCostModelError",
+    "OrderSide",
     "ExerciseStyle",
     "FxConversion",
     "FxRate",

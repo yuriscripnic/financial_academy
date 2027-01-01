@@ -1,0 +1,82 @@
+# Cost schedule configuration for Financial Market Lab.
+#
+# No regulatory or published broker/venue fee numbers are hardcoded here
+# without verification. The active fallback below is an explicit, configurable
+# zero-cost placeholder assumption. Reports and backtests must treat it as the
+# default model and disclose it. Replace or extend it with rules backed by
+# official published sources and effective dates.
+#
+# Schema:
+#   [fallback]  optional table with the model keys below
+#   [[rules]]   optional array of tables with the model keys plus:
+#       venue_code   optional string matching Instrument.venue.code
+#       asset_class  optional AssetClass value (e.g. "STOCK", "ETF", "FII",
+#                    "BDR", "CRYPTO", ...)
+#     At least one of venue_code / asset_class is required per rule.
+#   Model keys:
+#       model_id          optional string (defaults to "fallback" / "rule_<n>")
+#       commission_fixed  decimal string (default "0")
+#       commission_bps    decimal string (default "0")
+#       exchange_fee_bps  decimal string (default "0")
+#       slippage_bps      decimal string (default "0")
+#       source            required non-blank string with source URL/title
+#       effective_date    required ISO date "YYYY-MM-DD"
+#
+# Resolution specificity: venue+asset > venue only > asset only > fallback.
+
+[fallback]
+model_id = "assumption_zero_costs"
+commission_fixed = "0"
+commission_bps = "0"
+exchange_fee_bps = "0"
+slippage_bps = "0"
+source = "Configurable placeholder assumption: zero commission, exchange fees and slippage. NOT a verified broker/venue schedule; replace with sourced rules before relying on cost-sensitive results."
+effective_date = "2026-12-31"
+
+# Example templates (commented out until verified against official published
+# schedules). Fill every value from the cited official document and record the
+# document title/URL in `source` plus its effective date.
+#
+# [[rules]]
+# model_id = "b3_equities_placeholder"
+# venue_code = "B3"
+# asset_class = "STOCK"
+# commission_fixed = "REPLACE_WITH_VERIFIED_VALUE"
+# commission_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# exchange_fee_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# slippage_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# source = "B3 official fee schedule (emolumentos/liquidação) — cite title, URL and accessed date"
+# effective_date = "YYYY-MM-DD"
+#
+# [[rules]]
+# model_id = "b3_fii_etf_bdr_placeholder"
+# venue_code = "B3"
+# asset_class = "FII"
+# commission_fixed = "REPLACE_WITH_VERIFIED_VALUE"
+# commission_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# exchange_fee_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# slippage_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# source = "B3 official fee schedule — cite title, URL and accessed date"
+# effective_date = "YYYY-MM-DD"
+#
+# [[rules]]
+# model_id = "binance_spot_placeholder"
+# venue_code = "BINANCE"
+# asset_class = "CRYPTO"
+# commission_fixed = "REPLACE_WITH_VERIFIED_VALUE"
+# commission_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# exchange_fee_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# slippage_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# source = "Binance official spot fee schedule — cite title, URL and accessed date"
+# effective_date = "YYYY-MM-DD"
+#
+# [[rules]]
+# model_id = "yahoo_international_equities_assumption"
+# venue_code = "NASDAQ"
+# asset_class = "STOCK"
+# commission_fixed = "REPLACE_WITH_VERIFIED_VALUE"
+# commission_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# exchange_fee_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# slippage_bps = "REPLACE_WITH_VERIFIED_VALUE"
+# source = "Explicitly labeled configurable assumption for Yahoo-listed US/EU/Asia equities — replace with broker/venue source"
+# effective_date = "YYYY-MM-DD"
