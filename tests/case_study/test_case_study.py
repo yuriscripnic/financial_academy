@@ -86,11 +86,13 @@ class FakeProvider:
         actions: list[CorporateAction] | tuple[CorporateAction, ...] = (),
         *,
         get_instrument_error: Exception | None = None,
+        get_bars_error: Exception | None = None,
     ) -> None:
         self._instrument = instrument
         self._bars = tuple(bars)
         self._actions = tuple(actions)
         self._get_instrument_error = get_instrument_error
+        self._get_bars_error = get_bars_error
         self.bar_requests: list[tuple[str, Timeframe, datetime, datetime, AdjustmentPolicy]] = []
         self.action_requests: list[tuple[str, date, date]] = []
 
@@ -116,6 +118,8 @@ class FakeProvider:
         adjustment: AdjustmentPolicy = AdjustmentPolicy.RAW,
     ) -> BarSeries:
         self.bar_requests.append((instrument_id, timeframe, start, end, adjustment))
+        if self._get_bars_error is not None:
+            raise self._get_bars_error
         selected = tuple(
             bar
             for bar in self._bars
@@ -880,6 +884,61 @@ def test_non_positive_amount_raises_domain_error() -> None:
             cost_schedule=ZERO_B3,
             reporting_currency="BRL",
         )
+
+
+def test_provider_data_unavailable_on_range_raises_insufficient_data_error() -> None:
+    instrument = _b3_instrument()
+    provider = FakeProvider(
+        instrument, get_bars_error=DataUnavailableError("no bars for range")
+    )
+    with pytest.raises(InsufficientDataError):
+        run_case_study(
+            CaseStudyRequest(
+                instrument_id="B3:X",
+                amount=Money(Decimal("1000"), "BRL"),
+                start=date(2030, 1, 1),
+                end=date(2030, 1, 2),
+                benchmark_series_id=None,
+            ),
+            provider=provider,
+            macro=None,
+            fx=FakeFx({}),
+            cost_schedule=ZERO_B3,
+            reporting_currency="BRL",
+        )
+
+
+def test_slippage_adjusts_execution_prices_and_units() -> None:
+    instrument = _b3_instrument()
+    bars = [_b3_bar(date(2024, 1, 2), "10"), _b3_bar(date(2024, 1, 3), "12")]
+    slip_schedule = _schedule(_model("slip", slippage_bps=Decimal("10")), "B3")
+    res = run_case_study(
+        CaseStudyRequest(
+            instrument_id="B3:X",
+            amount=Money(Decimal("1000"), "BRL"),
+            start=date(2024, 1, 2),
+            end=date(2024, 1, 3),
+            benchmark_series_id=None,
+        ),
+        provider=FakeProvider(instrument, bars),
+        macro=None,
+        fx=FakeFx({}),
+        cost_schedule=slip_schedule,
+        reporting_currency="BRL",
+    )
+    # BUY fill = 10 * 1.001, SELL fill = 12 * 0.999.
+    assert res.entry_price == Decimal("10.01")
+    assert res.exit_price == Decimal("11.988")
+    expected_units = (Decimal("1000") / Decimal("10.01")).quantize(
+        Decimal("0.00000001"), rounding="ROUND_DOWN"
+    )
+    assert res.units == expected_units
+    assert res.units == Decimal("99.90009990")
+    assert res.final_value_native == Money(expected_units * Decimal("11.988"), "BRL")
+    assert res.costs == Money(Decimal("0"), "BRL")
+    assert res.total_return == pytest.approx(float(expected_units * Decimal("11.988") / 1000 - 1))
+    joined = " ".join(res.methodology_notes).lower()
+    assert "preços de execução" in joined
 
 
 

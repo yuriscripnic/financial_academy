@@ -49,6 +49,7 @@ from marketlab.domain.money import FxConversion, FxRate, Money, convert_money
 from marketlab.domain.quality import validate_bars
 from marketlab.domain.sessions import get_calendar
 from marketlab.ports.market_data import (
+    DataUnavailableError,
     FXRateProvider,
     MacroDataProvider,
     MarketDataProvider,
@@ -248,13 +249,19 @@ def run_case_study(
 
     tz = _venue_timezone(instrument)
     win_start, win_end = _window_utc(request.start, request.end, tz)
-    series = provider.get_bars(
-        request.instrument_id,
-        Timeframe.D1,
-        win_start,
-        win_end,
-        adjustment=AdjustmentPolicy.RAW,
-    )
+    try:
+        series = provider.get_bars(
+            request.instrument_id,
+            Timeframe.D1,
+            win_start,
+            win_end,
+            adjustment=AdjustmentPolicy.RAW,
+        )
+    except DataUnavailableError as exc:
+        raise InsufficientDataError(
+            f"no D1 bars for {request.instrument_id!r} between "
+            f"{request.start.isoformat()} and {request.end.isoformat()}: {exc}"
+        ) from exc
     if not series.bars:
         raise InsufficientDataError(
             f"no D1 bars for {request.instrument_id!r} between "
@@ -439,9 +446,10 @@ def run_case_study(
     notes = [
         (
             "Regras de entrada/saída: entrada no fechamento da primeira barra D1 do intervalo "
-            f"({entry_date.isoformat()}) com slippage de compra; saída no fechamento da última "
-            f"barra D1 ({exit_date.isoformat()}) com slippage de venda. Datas do pedido "
-            "interpretadas como datas locais da praça."
+            f"({entry_date.isoformat()}) e saída no fechamento da última barra D1 "
+            f"({exit_date.isoformat()}); entry_price e exit_price são os preços de execução "
+            "(fechamento ajustado por slippage de compra e de venda, respectivamente). Datas "
+            "do pedido interpretadas como datas locais da praça."
         ),
         (
             "Unidades fracionárias são permitidas, arredondadas para baixo em 8 casas decimais: "
@@ -491,9 +499,9 @@ def run_case_study(
         request=request,
         instrument=instrument,
         entry_date=entry_date,
-        entry_price=entry_bar.close,
+        entry_price=entry_fill_price,
         exit_date=exit_date,
-        exit_price=exit_bar.close,
+        exit_price=exit_fill_price,
         units=units,
         dividends=dividends,
         splits=splits,
