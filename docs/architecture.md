@@ -93,7 +93,7 @@ Rules enforced by design and reviewed in code:
 | `mentor/diagnostics.py` | Deterministic rule-based review packets (no LLM) | `review_backtest`, `review_strategy_robustness`, `review_case_study`, `review_paper_portfolio`, `COMMON_LIMITATIONS`, `PAPER_LIMITATIONS` |
 | `mentor/context.py` | Bounded pt-BR context builder for LLM calls | `build_context`, `format_value` |
 | `mentor/grounding.py` | Exact-substring numeric grounding check | `find_ungrounded_numbers` |
-| `mentor/llm.py` | LLM port and optional Anthropic adapter (lazy import) | `MentorLLM`, `AnthropicMentorLLM`, `MentorUnavailableError` |
+| `mentor/llm.py` | LLM port and adapters: OpenCode Go (default, OpenAI-compatible over `httpx`, no extra package) and optional Anthropic (lazy import) | `MentorLLM`, `OpenCodeGoMentorLLM`, `AnthropicMentorLLM`, `MentorUnavailableError` |
 | `mentor/prompts.py` | System prompt with educational/guardrail rules | `SYSTEM_PROMPT` |
 | `mentor/service.py` | Reviews, chat, profile and journal orchestration with deterministic fallback | `MentorService`, `deterministic_review_text` |
 | `education/content.py` | Validated Markdown article loader | `EducationLibrary`, `EducationArticle`, `ContentValidationError`, `CATEGORIES`, `REQUIRED_SECTIONS` |
@@ -240,7 +240,8 @@ MentorService.review(packet) / chat(question, packet?)
         │                         (pt-BR text built only from packet values)
         │
         └─ llm present ──► MentorLLM.complete(SYSTEM_PROMPT, messages)
-                               │  (AnthropicMentorLLM, optional extra, lazy import)
+                               │  (OpenCodeGoMentorLLM default via OPENCODE_API_KEY;
+                               │   AnthropicMentorLLM optional alternative + lazy import)
                                ▼
                          find_ungrounded_numbers(text, context)
                                │  numeric tokens in reply must appear as exact

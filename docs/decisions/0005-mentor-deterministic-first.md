@@ -42,12 +42,24 @@ testable output, and only optionally add conversational LLM narration.
    the educational disclaimer. No API key is required.
 
 3. **Optional LLM behind a port.** `mentor/llm.py` defines the `MentorLLM`
-   protocol and `AnthropicMentorLLM`, which lazily imports the optional
-   `anthropic` package (`pip install -e ".[llm]"`) and is enabled only when
-   `MARKETLAB_ANTHROPIC_API_KEY` is set (via `Settings`, `SecretStr`).
-   Missing package/SDK errors become `MentorUnavailableError` and the page
-   falls back to deterministic mode with a banner. The API key is never
-   logged or shown in `repr`.
+   protocol and two adapters:
+   - `OpenCodeGoMentorLLM` (default when `OPENCODE_API_KEY` or
+     `MARKETLAB_OPENCODE_API_KEY` is set) talks to the OpenCode Go
+     OpenAI-compatible chat-completions endpoint (`/chat/completions`) over
+     `httpx`, with no extra package. The gateway requires an
+     `x-opencode-session` header; the default model is `deepseek-v4.1-flash`
+     (US$0.15/1M input, US$0.60/1M output at the time of writing, 1M-token
+     context, reasoning support) — the best cost-benefit option on the plan
+     for bounded-context financial mentoring; it is configurable via
+     `MARKETLAB_OPENCODE_MODEL`/`BASE_URL`/`SESSION`.
+   - `AnthropicMentorLLM` (optional alternative when only
+     `MARKETLAB_ANTHROPIC_API_KEY` is set) lazily imports the optional
+     `anthropic` package (`pip install -e ".[llm]"`).
+   Both keys are `SecretStr` values passed from `Settings`; missing
+   package/SDK/HTTP errors become `MentorUnavailableError` and the page falls
+   back to deterministic mode with a banner. API keys are never logged or
+   shown in `repr` or error messages. When both keys exist, OpenCode Go is
+   preferred.
 
 4. **Bounded, grounded context only.** `build_context` composes the prompt
    context exclusively from deterministic outputs and education excerpts:
@@ -106,8 +118,12 @@ Negative / limits:
 - Deterministic observations are rule-based thresholds (e.g., drawdown
   thresholds, minimum trades, cost share, sensitivity spread), so they are
   pedagogical heuristics, not exhaustive analysis.
-- Optional dependency requires explicit installation; package import errors
-  must be handled gracefully (covered).
+- The Anthropic adapter's optional dependency requires explicit installation;
+  package import errors are handled gracefully (covered). OpenCode Go needs no
+  extra package but requires network access to the gateway and a plan key.
+- The OpenCode Go model choice is a cost-benefit default, not a guarantee of
+  pedagogical quality; users can override the model with
+  `MARKETLAB_OPENCODE_MODEL`.
 
 ## Alternatives considered
 
@@ -120,8 +136,9 @@ Negative / limits:
 - **Let the LLM query market data or recompute indicators**: rejected — the
   LLM must never replace deterministic calculations or receive raw bars.
 - **Self-hosted/local model or other providers**: possible behind the
-  `MentorLLM` port later; Anthropic was chosen as a minimal optional adapter
-  for the MVP.
+  `MentorLLM` port later. OpenCode Go was added as the default adapter because
+  the user has a Go plan with low-cost, high-context models; Anthropic remains
+  as an optional alternative.
 - **Hard-block responses on grounding warnings**: rejected for MVP — warnings
   are surfaced to the user instead of discarding output; stricter blocking
   could be added later.

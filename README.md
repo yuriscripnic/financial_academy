@@ -43,24 +43,36 @@ pip install -e ".[dev]"
 cp .env.example .env
 ```
 
-Opcional — mentor com LLM (Anthropic). O modo determinístico funciona sem
-chave e sem este extra:
+Opcional — mentor com LLM. O modo determinístico funciona sem chave e sem
+nenhum pacote extra. O provedor padrão é o **OpenCode Go** (API compatível com
+OpenAI, via `httpx`, sem dependência extra): basta ter `OPENCODE_API_KEY` no
+ambiente (ou `MARKETLAB_OPENCODE_API_KEY` / `.env`). O modelo padrão é
+`deepseek-v4.1-flash` — melhor custo-benefício para a mentoria financeira no
+momento (raciocínio forte, contexto de 1M tokens, US$ 0,15/1M entrada e
+US$ 0,60/1M saída), ajustável por `MARKETLAB_OPENCODE_MODEL`.
+
+Alternativa opcional — Anthropic (requer o extra `.[llm]`; usada apenas quando
+não há chave OpenCode Go):
 
 ```bash
 pip install -e ".[llm]"
 # depois defina MARKETLAB_ANTHROPIC_API_KEY no seu .env
 ```
 
-Variáveis de ambiente (todas com prefixo `MARKETLAB_`, lidas do ambiente ou de
-`.env`; valores vazios usam os padrões de `src/marketlab/config.py`):
+Variáveis de ambiente (lidas do ambiente ou de `.env`; valores vazios usam os
+padrões de `src/marketlab/config.py`):
 
 | Variável | Padrão | Função |
 | --- | --- | --- |
 | `MARKETLAB_REPORTING_CURRENCY` | `BRL` | Moeda de relatório dos estudos de caso. |
 | `MARKETLAB_DATA_DIR` | `data` | Diretório raiz do cache Parquet de barras. |
 | `MARKETLAB_DATABASE_URL` | `sqlite:///./marketlab.db` | Banco SQLAlchemy para paper trading e mentor (SQLite local ou PostgreSQL). |
-| `MARKETLAB_ANTHROPIC_API_KEY` | vazio | Chave opcional do LLM do mentor; vazia = modo determinístico. |
-| `MARKETLAB_MENTOR_MODEL` | `claude-sonnet-5-6` | Modelo Anthropic usado pelo mentor com LLM. |
+| `OPENCODE_API_KEY` (ou `MARKETLAB_OPENCODE_API_KEY`) | vazio | Chave do OpenCode Go (plano Go) para o mentor com LLM; vazia = modo determinístico sem OpenCode Go. |
+| `MARKETLAB_OPENCODE_MODEL` | `deepseek-v4.1-flash` | Modelo OpenCode Go usado pelo mentor com LLM. |
+| `MARKETLAB_OPENCODE_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | Base URL compatível com OpenAI do OpenCode Go. |
+| `MARKETLAB_OPENCODE_SESSION` | `financial-academy-mentor` | Valor do cabeçalho `x-opencode-session` exigido pelo gateway Go. |
+| `MARKETLAB_ANTHROPIC_API_KEY` | vazio | Chave opcional da alternativa Anthropic (preferência do OpenCode Go quando ambas existem). |
+| `MARKETLAB_MENTOR_MODEL` | `claude-sonnet-5-6` | Modelo Anthropic usado pelo mentor com LLM (alternativa). |
 
 ## Comandos
 
@@ -243,10 +255,13 @@ caixa = comissão + taxas de exchange.
   pacotes de revisão rotulados (forças, riscos, perguntas e exercícios) a
   partir de backtests, robustez de estratégias, estudos de caso e carteiras de
   paper trading, além de revisão conversacional por regras.
-- O **LLM fundamentado** (Anthropic) é opcional: requer
-  `pip install -e ".[llm]"` e `MARKETLAB_ANTHROPIC_API_KEY`. Ele recebe apenas
-  o pacote determinístico, o perfil do estudante, o diário, revisões
-  anteriores, trechos do material didático e a pergunta.
+- O **LLM fundamentado** é opcional: o provedor padrão é o **OpenCode Go**
+  (chave `OPENCODE_API_KEY`, modelo padrão `deepseek-v4.1-flash`; sem pacote
+  extra) e a alternativa Anthropic requer `pip install -e ".[llm]"` e
+  `MARKETLAB_ANTHROPIC_API_KEY`. Ele recebe apenas o pacote determinístico, o
+  perfil do estudante, o diário, revisões anteriores (trechos), o histórico
+  recente da conversa (últimos 10 turnos), trechos do material didático e a
+  pergunta.
 - As respostas devem separar **Fatos**, **Interpretações** e **Hipóteses** e
   citar referências; o mentor **não dá recomendações de compra/venda, não
   prevê retornos e não garante rentabilidade**.

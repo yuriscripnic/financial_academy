@@ -1,11 +1,13 @@
 """Mentor page: grounded reviews, chat, profile and learning journal.
 
-Rendering never calls the LLM or the network: the optional Anthropic adapter is
-only instantiated to show its status, and every ``complete`` call happens inside
-a button handler ("Gerar revisão" or "Perguntar"). Without an API key, or when
-the optional ``anthropic`` package is missing, the page falls back to the
-deterministic mentor and explains that in a banner. The mentor explains and
-never replaces the deterministic calculations of the platform.
+Rendering never calls the LLM or the network: the optional LLM adapter is only
+instantiated to show its status, and every ``complete`` call happens inside a
+button handler ("Gerar revisão" or "Perguntar"). The OpenCode Go adapter
+(``OPENCODE_API_KEY``) is preferred when configured; otherwise the Anthropic
+adapter is used if its key is set. Without a key, or when the adapter cannot be
+initialised, the page falls back to the deterministic mentor and explains that
+in a banner. The mentor explains and never replaces the deterministic
+calculations of the platform.
 """
 
 from __future__ import annotations
@@ -26,7 +28,12 @@ from marketlab.mentor.diagnostics import (
     review_case_study,
     review_paper_portfolio,
 )
-from marketlab.mentor.llm import AnthropicMentorLLM, MentorUnavailableError
+from marketlab.mentor.llm import (
+    AnthropicMentorLLM,
+    MentorLLM,
+    MentorUnavailableError,
+    OpenCodeGoMentorLLM,
+)
 from marketlab.mentor.models import (
     LearningProfile,
     MentorReply,
@@ -93,13 +100,37 @@ def _get_services() -> AppServices:
 
 def _build_mentor_service(services: AppServices) -> tuple[MentorService, str, str]:
     """Build the mentor service plus the LLM status banner (level, message)."""
-    llm: AnthropicMentorLLM | None = None
-    key = services.settings.anthropic_api_key
-    if key is not None and key.get_secret_value().strip():
+    llm: MentorLLM | None = None
+    settings = services.settings
+    opencode_key = settings.opencode_api_key
+    anthropic_key = settings.anthropic_api_key
+    if opencode_key is not None and opencode_key.get_secret_value().strip():
+        try:
+            llm = OpenCodeGoMentorLLM(
+                api_key=opencode_key.get_secret_value(),
+                model=settings.opencode_model,
+                base_url=settings.opencode_base_url,
+                session_id=settings.opencode_session,
+            )
+        except Exception as exc:
+            banner = (
+                "Mentor LLM desativado — não foi possível inicializar o OpenCode Go "
+                f"({exc}). As revisões e conversas usam o modo determinístico, "
+                "sem chamadas de rede."
+            )
+            banner_level = "warning"
+        else:
+            banner = (
+                f"LLM ativo — OpenCode Go, modelo {settings.opencode_model}. As "
+                "respostas são verificadas contra o contexto determinístico e o "
+                "mentor nunca substitui os cálculos do sistema."
+            )
+            banner_level = "success"
+    elif anthropic_key is not None and anthropic_key.get_secret_value().strip():
         try:
             llm = AnthropicMentorLLM(
-                api_key=key.get_secret_value(),
-                model=services.settings.mentor_model,
+                api_key=anthropic_key.get_secret_value(),
+                model=settings.mentor_model,
             )
         except Exception as exc:
             banner = (
@@ -110,16 +141,16 @@ def _build_mentor_service(services: AppServices) -> tuple[MentorService, str, st
             banner_level = "warning"
         else:
             banner = (
-                f"LLM ativo — modelo {services.settings.mentor_model}. As "
+                f"LLM ativo — modelo {settings.mentor_model}. As "
                 "respostas são verificadas contra o contexto determinístico e o "
                 "mentor nunca substitui os cálculos do sistema."
             )
             banner_level = "success"
     else:
         banner = (
-            "Mentor LLM desativado — nenhuma chave MARKETLAB_ANTHROPIC_API_KEY "
-            "configurada. As revisões e conversas usam o modo determinístico, "
-            "sem chamadas de rede."
+            "Mentor LLM desativado — nenhuma chave OPENCODE_API_KEY ou "
+            "MARKETLAB_ANTHROPIC_API_KEY configurada. As revisões e conversas "
+            "usam o modo determinístico, sem chamadas de rede."
         )
         banner_level = "info"
     service = MentorService(

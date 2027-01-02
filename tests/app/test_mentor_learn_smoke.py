@@ -33,7 +33,11 @@ from marketlab.domain.market_data import (
 from marketlab.domain.money import Money
 from marketlab.mentor import llm as mentor_llm
 from marketlab.mentor.diagnostics import review_backtest
-from marketlab.mentor.llm import AnthropicMentorLLM, MentorUnavailableError
+from marketlab.mentor.llm import (
+    AnthropicMentorLLM,
+    MentorUnavailableError,
+    OpenCodeGoMentorLLM,
+)
 from marketlab.mentor.models import MentorReply
 from marketlab.paper import PaperSnapshot
 from marketlab.providers.yahoo import YFinanceClient
@@ -76,6 +80,7 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(YFinanceClient, "fast_info_last_price", _raise)
     monkeypatch.setattr(YFinanceClient, "search", _raise)
     monkeypatch.setattr(AnthropicMentorLLM, "complete", _raise)
+    monkeypatch.setattr(OpenCodeGoMentorLLM, "complete", _raise)
 
 
 def _configure_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
@@ -278,6 +283,29 @@ class _UngroundedAnthropicLLM:
         return "Fatos: o retorno foi de 99.9%. Interpretações: cuidado com o risco."
 
 
+class _FakeOpenCodeLLM:
+    instances: list[_FakeOpenCodeLLM] = []
+
+    def __init__(
+        self,
+        api_key: str = "",
+        model: str = "deepseek-v4.1-flash",
+        *,
+        base_url: str | None = None,
+        session_id: str | None = None,
+    ) -> None:
+        self.api_key = api_key
+        self.model = model
+        self.base_url = base_url
+        self.session_id = session_id
+        self.calls: list[tuple[str, object]] = []
+        _FakeOpenCodeLLM.instances.append(self)
+
+    def complete(self, system: str, messages: object) -> str:
+        self.calls.append((system, messages))
+        raise AssertionError("LLM complete must not be called during page render")
+
+
 # Brief test (verbatim)
 def test_learn_page_renders_articles():
     at = AppTest.from_file(str(PAGES / "6_Learn.py"), default_timeout=15).run()
@@ -383,6 +411,38 @@ def test_mentor_page_active_llm_banner_without_calling_llm_on_render(
     assert instance.model == "claude-sonnet-5-6"
     assert instance.calls == []
     assert all("sk-test-secret" not in banner for banner in banners)
+
+
+def test_mentor_page_prefers_opencode_go_with_default_model(
+    tmp_path, monkeypatch
+):
+    _no_network(monkeypatch)
+    _configure_db(tmp_path, monkeypatch)
+    monkeypatch.setenv("OPENCODE_API_KEY", "oc-test-secret")
+    monkeypatch.setenv("MARKETLAB_ANTHROPIC_API_KEY", "sk-should-not-be-used")
+    _FakeOpenCodeLLM.instances.clear()
+    monkeypatch.setattr(mentor_llm, "OpenCodeGoMentorLLM", _FakeOpenCodeLLM)
+    at = AppTest.from_file(str(_MENTOR_PAGE), default_timeout=15).run()
+    assert not at.exception
+    banners = [
+        m.value for m in [*at.markdown, *at.info, *at.warning, *at.success]
+    ]
+    assert any(
+        "LLM ativo" in banner
+        and "OpenCode Go" in banner
+        and "deepseek-v4.1-flash" in banner
+        for banner in banners
+    )
+    assert _FakeOpenCodeLLM.instances
+    instance = _FakeOpenCodeLLM.instances[0]
+    assert instance.api_key == "oc-test-secret"
+    assert instance.model == "deepseek-v4.1-flash"
+    assert instance.calls == []
+    rendered = " ".join(
+        banners + [e.value for e in [*at.error, *at.success, *at.caption]]
+    )
+    assert "oc-test-secret" not in rendered
+    assert "sk-should-not-be-used" not in rendered
 
 
 def test_mentor_page_without_subject_shows_guidance_and_no_review_button(

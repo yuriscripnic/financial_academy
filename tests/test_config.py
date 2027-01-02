@@ -28,6 +28,36 @@ def test_default_values():
     assert s.database_url == "sqlite:///./marketlab.db"
     assert s.anthropic_api_key is None
     assert s.mentor_model == "claude-sonnet-5-6"
+    assert s.opencode_api_key is None
+    assert s.opencode_model == "deepseek-v4.1-flash"
+    assert s.opencode_base_url == "https://opencode.ai/inference/go/openai/v1"
+    assert s.opencode_session == "financial-academy-mentor"
+
+
+def test_opencode_key_reads_unprefixed_env_and_is_secret(monkeypatch):
+    monkeypatch.setenv("OPENCODE_API_KEY", "oc-test-key")
+    s = Settings(_env_file=None)
+    assert s.opencode_api_key is not None
+    assert s.opencode_api_key.get_secret_value() == "oc-test-key"
+    assert "oc-test-key" not in repr(s)
+
+
+def test_opencode_key_reads_prefixed_env_and_model_override(monkeypatch):
+    monkeypatch.setenv("MARKETLAB_OPENCODE_API_KEY", "oc-prefixed-key")
+    monkeypatch.setenv("MARKETLAB_OPENCODE_MODEL", "claude-haiku-5-5")
+    s = Settings(_env_file=None)
+    assert s.opencode_api_key is not None
+    assert s.opencode_api_key.get_secret_value() == "oc-prefixed-key"
+    assert s.opencode_model == "claude-haiku-5-5"
+
+
+def test_opencode_empty_env_values_use_defaults(monkeypatch):
+    monkeypatch.setenv("OPENCODE_API_KEY", "")
+    monkeypatch.setenv("MARKETLAB_OPENCODE_API_KEY", "")
+    monkeypatch.setenv("MARKETLAB_OPENCODE_MODEL", "")
+    s = Settings(_env_file=None)
+    assert s.opencode_api_key is None
+    assert s.opencode_model == "deepseek-v4.1-flash"
 
 
 def test_api_key_is_secret(monkeypatch):
