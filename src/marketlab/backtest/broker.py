@@ -63,6 +63,8 @@ class BrokerSimulator:
         cost_model: CostModel,
         calendar: SessionCalendar,
         initial_cash: Money,
+        *,
+        enforce_session: bool = True,
     ) -> None:
         if initial_cash.currency != instrument.quote_currency:
             raise CurrencyMismatchError(
@@ -76,6 +78,7 @@ class BrokerSimulator:
         self._instrument = instrument
         self._cost_model = cost_model
         self._calendar = calendar
+        self._enforce_session = enforce_session
         self._quote_currency = instrument.quote_currency
         self._cash = Money(_quantize(initial_cash.amount), self._quote_currency)
         self._position: SimulatedPosition | None = None
@@ -443,7 +446,7 @@ class BrokerSimulator:
             return "invalid_quantity"
         if not limit_price.is_finite() or limit_price <= 0:
             return "invalid_price"
-        if not self._calendar.is_open_at(timestamp):
+        if self._enforce_session and not self._calendar.is_open_at(timestamp):
             return "outside_session"
         pos_qty = self._position.quantity if self._position is not None else Decimal("0")
         if side is OrderSide.SELL and pos_qty == 0 and not self._instrument.spec.shortable:
@@ -553,7 +556,7 @@ class BrokerSimulator:
         for stop in (stop_loss, take_profit):
             if stop is not None and (not stop.is_finite() or stop <= 0):
                 return "invalid_price"
-        if not self._calendar.is_open_at(timestamp):
+        if self._enforce_session and not self._calendar.is_open_at(timestamp):
             return "outside_session"
         return None
 

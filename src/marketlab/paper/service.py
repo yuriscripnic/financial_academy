@@ -147,6 +147,10 @@ class PaperTradingService:
             resolved_cost.model,
             calendar,
             account.initial_cash,
+            # Paper trading is an educational simulator: users can submit
+            # orders outside exchange hours and they fill against the latest
+            # available quote (the snapshot shows the quote provenance/delay).
+            enforce_session=False,
         )
         orders = self._repository.list_orders(account.id)
         fills = self._repository.list_fills(account.id)

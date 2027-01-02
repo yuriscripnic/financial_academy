@@ -364,6 +364,10 @@ def main() -> None:
         )
 
     st.subheader("Ordens manuais")
+    st.caption(
+        "Simulação: ordens são executadas ao último preço disponível, mesmo "
+        "fora do horário de negociação da bolsa (veja a proveniência da cotação)."
+    )
     col_side, col_qty, col_type = st.columns(3)
     with col_side:
         side_label = st.selectbox(

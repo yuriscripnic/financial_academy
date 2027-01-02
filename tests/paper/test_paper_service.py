@@ -635,13 +635,35 @@ def test_limit_placement_rejections_are_persisted(tmp_path):
     outside = service_bvmf.place_order(
         account_bvmf.id, OrderSide.BUY, Decimal("1"), OrderType.LIMIT, Decimal("9")
     )
-    assert outside.status is OrderStatus.REJECTED
-    assert outside.reason == "outside_session"
+    # Paper trading is an educational simulator: orders outside exchange hours
+    # are accepted and rest PENDING until marketable against the latest quote.
+    assert outside.status is OrderStatus.PENDING
     assert outside.order_type is OrderType.LIMIT
     persisted_bvmf = repository_bvmf.list_orders(account_bvmf.id)
     assert len(persisted_bvmf) == 1
-    assert persisted_bvmf[0].status is OrderStatus.REJECTED
-    assert persisted_bvmf[0].reason == "outside_session"
+    assert persisted_bvmf[0].status is OrderStatus.PENDING
+    assert repository_bvmf.list_fills(account_bvmf.id) == []
+
+
+def test_paper_orders_fill_outside_exchange_session_against_latest_quote(tmp_path):
+    bvmf = _instrument("BVMF:Y", calendar_name="BVMF", timezone="America/Sao_Paulo")
+    service, repository, provider, _ = _service(
+        tmp_path, instruments=[bvmf], db_name="outside.db"
+    )
+    account = _account(service, "BVMF:Y")
+    # NOW = 2024-01-10 12:00 UTC = 09:00 BRT, before the B3 session opens.
+    assert not get_calendar("BVMF").is_open_at(NOW)
+    order = service.place_order(account.id, OrderSide.BUY, Decimal("2"), OrderType.MARKET)
+    assert order.status is OrderStatus.FILLED
+    assert order.avg_fill_price == Decimal("10")
+    limit = service.place_order(
+        account.id, OrderSide.BUY, Decimal("1"), OrderType.LIMIT, Decimal("10")
+    )
+    assert limit.status is OrderStatus.FILLED
+    snapshot = service.snapshot(account.id)
+    assert snapshot.cash == Money(Decimal("970"), "BRL")
+    assert snapshot.positions[0].quantity == Decimal("3")
+    assert len(repository.list_fills(account.id)) == 2
 
 
 def test_limit_price_validation_and_invalid_quantity_rejection(tmp_path):

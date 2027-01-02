@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Protocol, runtime_checkable
 from zoneinfo import ZoneInfo
 
@@ -194,11 +194,22 @@ def _venue_local_index(index: pd.Index, venue_timezone: str) -> pd.DatetimeIndex
     return index
 
 
+# Yahoo returns prices as floats (e.g. 23.540000915527344). Quantize parsed
+# numbers to 8 decimal places (ROUND_HALF_UP) so downstream Decimal storage
+# (Parquet decimal128(28, 10), SQLite text, broker accounting) receives clean,
+# deterministic values without floating-point representation noise.
+_PRICE_SCALE = Decimal("0.00000001")
+
+
+def _to_decimal(raw: object) -> Decimal:
+    return Decimal(str(raw)).quantize(_PRICE_SCALE, rounding=ROUND_HALF_UP)
+
+
 def _positive_decimal(raw: object) -> Decimal | None:
     if raw is None or pd.isna(raw):
         return None
     try:
-        value = Decimal(str(raw))
+        value = _to_decimal(raw)
     except InvalidOperation:
         return None
     if not value.is_finite() or value <= 0:
@@ -341,11 +352,11 @@ class YahooFinanceProvider:
                 instrument_id=instrument_id,
                 timeframe=timeframe,
                 open_time=utc_index[position].to_pydatetime(),
-                open=Decimal(str(clean.iloc[position]["Open"])),
-                high=Decimal(str(clean.iloc[position]["High"])),
-                low=Decimal(str(clean.iloc[position]["Low"])),
-                close=Decimal(str(clean.iloc[position]["Close"])),
-                volume=Decimal(str(clean.iloc[position]["Volume"])),
+                open=_to_decimal(clean.iloc[position]["Open"]),
+                high=_to_decimal(clean.iloc[position]["High"]),
+                low=_to_decimal(clean.iloc[position]["Low"]),
+                close=_to_decimal(clean.iloc[position]["Close"]),
+                volume=_to_decimal(clean.iloc[position]["Volume"]),
             )
             for position in range(len(clean))
         )
@@ -377,7 +388,7 @@ class YahooFinanceProvider:
                 f"Yahoo Finance returned no latest price for {instrument_id}"
             )
         try:
-            decimal_price = Decimal(str(price))
+            decimal_price = _to_decimal(price)
         except InvalidOperation as exc:
             raise DataUnavailableError(
                 f"Yahoo Finance returned an invalid price for {instrument_id}"

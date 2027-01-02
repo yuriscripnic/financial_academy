@@ -240,6 +240,12 @@ caixa = comissão + taxas de exchange.
   provedor com o slippage e os custos do modelo configurado; ordens limitadas
   não negociáveis ficam `PENDING` e podem ser processadas manualmente;
   rejeições registram o motivo.
+- O paper trading é um simulador educacional: ordens podem ser enviadas a
+  qualquer momento (inclusive fora do horário de negociação da bolsa ou em
+  feriados) e são executadas ao último preço disponível na cotação, com o
+  horário do pedido como timestamp da simulação; a proveniência/atraso da
+  cotação é exibida na interface. O backtest continua respeitando o calendário
+  de sessões do instrumento.
 - **Preenchimento integral apenas**: não há execuções parciais nem livro de
   ofertas/profundidade.
 - **A avaliação de estratégias é disparada pelo usuário** ("Avaliar agora");
@@ -306,8 +312,12 @@ caixa = comissão + taxas de exchange.
   exemplo, meia-noite local em vez da abertura), gerando avisos informativos
   de qualidade; os dados continuam utilizáveis.
 - **Paper trading usa instantâneos de cotação**: o preenchimento ocorre na
-  última cotação disponível no momento da ação do usuário, com custos e
-  slippage configurados; preços reais podem diferir.
+  última cotação disponível no momento da ação do usuário (mesmo fora do
+  horário de negociação), com custos e slippage configurados; preços reais
+  podem diferir.
+- **Preços do Yahoo quantizados a 8 casas decimais**: os valores numéricos
+  retornados como float são arredondados (`ROUND_HALF_UP`, 8 casas) para
+  armazenamento exato em Decimal/Parquet sem ruído de ponto flutuante.
 - **Conteúdo educacional não é recomendação de investimento** e desempenho
   passado não garante resultados futuros.
 - Outras simplificações: intervalo do Yahoo não inclui `H4`; busca de

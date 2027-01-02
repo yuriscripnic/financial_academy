@@ -693,3 +693,40 @@ def test_yfinance_client_search_wraps_errors_as_provider_error(monkeypatch):
     with pytest.raises(ProviderError, match="PETR4") as excinfo:
         YFinanceClient().search("PETR4")
     assert isinstance(excinfo.value.__cause__, RuntimeError)
+
+
+def test_float_prices_are_quantized_to_8dp_for_storage():
+    idx = pd.DatetimeIndex(["2024-01-03 10:00"], tz="America/Sao_Paulo")
+    noisy = pd.DataFrame(
+        {
+            "Open": [23.540000915527344],
+            "High": [23.990000915527344],
+            "Low": [23.40999984741211],
+            "Close": [23.75],
+            "Volume": [1234567.0],
+            "Dividends": [0.0],
+            "Stock Splits": [0.0],
+        },
+        index=idx,
+    )
+
+    class NoisyClient(FakeClient):
+        def fast_info_last_price(self, symbol):
+            return (23.540000915527344, datetime(2024, 1, 5, 21, tzinfo=UTC))
+
+    provider = YahooFinanceProvider(client=NoisyClient(noisy))
+    series = provider.get_bars(
+        "B3:PETR4",
+        Timeframe.D1,
+        datetime(2024, 1, 1, tzinfo=UTC),
+        datetime(2024, 1, 5, tzinfo=UTC),
+        adjustment=AdjustmentPolicy.RAW,
+    )
+    bar = series.bars[0]
+    assert bar.open == Decimal("23.54000092")
+    assert bar.high == Decimal("23.99000092")
+    assert bar.low == Decimal("23.40999985")
+    assert bar.close == Decimal("23.75")
+    assert bar.volume == Decimal("1234567.0")
+    quote = provider.get_latest_quote("B3:PETR4")
+    assert quote.price == Decimal("23.54000092")

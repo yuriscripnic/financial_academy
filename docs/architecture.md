@@ -427,7 +427,10 @@ fabricates prices: callers supply reference price and explicit timestamp.
   or cancelled. Rejections keep an audit record with a reason code:
   `invalid_quantity`, `invalid_price`, `outside_session`, `not_shortable`,
   `insufficient_position`, `insufficient_cash` (plus engine/paper reasons such
-  as `position_already_open`, `no_position`, risk-guard reasons).
+  as `position_already_open`, `no_position`, risk-guard reasons). The broker
+  enforces `outside_session` by default (backtests); the paper service
+  constructs its simulator with `enforce_session=False` so educational paper
+  orders submitted outside exchange hours fill against the latest quote.
 - **Short selling**: only when `InstrumentSpec.shortable=True` (which requires
   `margin_requirement` and `borrow_cost_annual`). Short entries require cash ≥
   `quantity × fill_price × margin_requirement + cash_costs`. No long margin

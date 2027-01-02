@@ -466,3 +466,24 @@ def test_overselling_existing_long_rejects_insufficient_position():
     assert b.position is not None and b.position.quantity == Decimal("5")
     assert b.cash == Money(Decimal("950"), "BRL")
     assert b.fills[0].side is OrderSide.BUY and len(b.fills) == 1
+
+
+def test_enforce_session_false_allows_out_of_session_orders():
+    market = BrokerSimulator(_inst(), ZERO, get_calendar("BVMF"), Money(Decimal("100"), "BRL"))
+    assert market.submit_market_order(OrderSide.BUY, Decimal("1"), Decimal("10"),
+        datetime(2024, 1, 6, 13, tzinfo=timezone.utc)).status is OrderStatus.REJECTED
+
+    paper_like = BrokerSimulator(
+        _inst(),
+        ZERO,
+        get_calendar("BVMF"),
+        Money(Decimal("100"), "BRL"),
+        enforce_session=False,
+    )
+    order = paper_like.submit_market_order(
+        OrderSide.BUY, Decimal("2"), Decimal("10"),
+        datetime(2024, 1, 6, 13, tzinfo=timezone.utc), reason="manual",
+    )
+    assert order.status is OrderStatus.FILLED
+    assert paper_like.position is not None and paper_like.position.quantity == Decimal("2")
+    assert paper_like.cash == Money(Decimal("80"), "BRL")
