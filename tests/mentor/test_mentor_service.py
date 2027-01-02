@@ -47,18 +47,21 @@ def test_review_llm_grounding_and_persistence(tmp_path):
     svc = MentorService(_repo(tmp_path), llm=fake)
     reply = svc.review(_packet())
     assert reply.used_llm and reply.warnings == []
-    assert fake.calls[0][0].startswith("Você é") and "Amostra pequena" in fake.calls[0][1][0].content
+    assert (
+        fake.calls[0][0].startswith("You are a mentor for Financial Market Lab")
+        and "Amostra pequena" in fake.calls[0][1][0].content
+    )
     assert svc.recent_reviews()[0].id == reply.review_id
     bad = MentorService(_repo(tmp_path), llm=FakeLLM("Retorno 0.12 e risco 77.7")).review(_packet())
-    assert bad.warnings and "77.7" in bad.warnings[0]
+    assert bad.warnings == ["Numbers not found in context: 77.7"]
 
 
 def test_deterministic_review_without_llm_and_chat_persistence(tmp_path):
     svc = MentorService(_repo(tmp_path), llm=None)
     reply = svc.review(_packet())
-    assert reply.used_llm is False and "Amostra pequena" in reply.text and "não é recomendação de investimento" in reply.text.lower()
+    assert reply.used_llm is False and "Amostra pequena" in reply.text and "not investment advice" in reply.text.lower() and "não é recomendação de investimento" in reply.text.lower()
     chat = svc.chat("O que é drawdown?", packet=_packet())
-    assert chat.used_llm is False and "LLM" in chat.text
+    assert chat.used_llm is False and "LLM" in chat.text and "not configured" in chat.text.lower()
     fake = FakeLLM("Fatos: drawdown é a queda do topo. Interpretações: ...")
     svc2 = MentorService(_repo(tmp_path), llm=fake)
     svc2.save_profile(LearningProfile(experience_level="beginner", goals=["investir com método"]))
@@ -126,18 +129,19 @@ def _packet_all_kinds():
 def test_deterministic_text_groups_kinds_and_uses_only_packet_numbers():
     pkt = _packet_all_kinds()
     text = deterministic_review_text(pkt)
-    assert "Fatos" in text
+    assert "Facts" in text
     assert "total_return: 0.12" in text and "trades: 4" in text
-    for label in ["Força", "Risco", "Pergunta", "Exercício"]:
+    for label in ["Strength", "Risk", "Question", "Exercise"]:
         assert label in text
-    assert text.index("Força") < text.index("Risco") < text.index("Pergunta") < text.index("Exercício")
+    assert text.index("Strength") < text.index("Risk") < text.index("Question") < text.index("Exercise")
     assert "Amostra pequena" in text and "Poucos trades para concluir." in text
     assert "Superou referência" in text and "Retorno acima do benchmark." in text
     assert "Diário de decisão" in text
-    assert "evidence" in text.lower() or "evidência" in text.lower()
+    assert "evidence" in text.lower()
     assert "Resultados passados não garantem resultados futuros." in text
+    assert "not investment advice" in text.lower()
     assert "não é recomendação de investimento" in text.lower()
-    assert "LLM" in text and "determinística" in text.lower()
+    assert "LLM" in text and "deterministic" in text.lower()
     assert find_ungrounded_numbers(text, "total_return=0.12 trades=4 strategy_return=0.12") == []
     data = json.loads(pkt.model_dump_json())
     assert data["subject"] == "backtest"
@@ -198,12 +202,12 @@ def test_build_context_sections_limits_truncation_and_no_packet():
         question="O que é drawdown?",
     )
     for heading in [
-        "PACOTE",
-        "PERFIL",
-        "DIÁRIO",
-        "REVISÕES ANTERIORES",
-        "MATERIAL DIDÁTICO",
-        "PERGUNTA",
+        "PACKET",
+        "PROFILE",
+        "JOURNAL",
+        "PREVIOUS REVIEWS",
+        "LEARNING MATERIAL",
+        "QUESTION",
     ]:
         assert heading in ctx
     assert "subject=backtest" in ctx and "subject_id=sma_cross" in ctx
@@ -227,8 +231,8 @@ def test_build_context_sections_limits_truncation_and_no_packet():
     assert "O que é drawdown?" in ctx
 
     no_packet = build_context(None, profile)
-    assert "sem pacote" in no_packet.lower()
-    for heading in ["PACOTE", "PERFIL", "DIÁRIO", "REVISÕES ANTERIORES", "MATERIAL DIDÁTICO", "PERGUNTA"]:
+    assert "no packet provided" in no_packet.lower()
+    for heading in ["PACKET", "PROFILE", "JOURNAL", "PREVIOUS REVIEWS", "LEARNING MATERIAL", "QUESTION"]:
         assert heading in no_packet
 
 
@@ -245,9 +249,9 @@ def test_review_includes_education_and_persists_warnings(tmp_path):
     svc = MentorService(_repo(tmp_path), llm=fake, education=_FakeEducation([article]))
     reply = svc.review(_packet())
     assert reply.used_llm is True
-    assert reply.warnings == ["Números não encontrados no contexto: 88.8"]
+    assert reply.warnings == ["Numbers not found in context: 88.8"]
     assert "Drawdown" in fake.calls[0][1][0].content
-    assert "Revise o pacote de análise" in fake.calls[0][1][0].content
+    assert "Review the analysis packet" in fake.calls[0][1][0].content
     record = svc.recent_reviews()[0]
     assert record.id == reply.review_id
     assert record.used_llm is True
@@ -264,7 +268,7 @@ def test_review_includes_education_and_persists_warnings(tmp_path):
 def test_chat_persists_chat_reviews_and_history_order(tmp_path):
     svc = MentorService(_repo(tmp_path), llm=None)
     c1 = svc.chat("O que é drawdown?", packet=_packet())
-    assert c1.used_llm is False and "LLM" in c1.text
+    assert c1.used_llm is False and "LLM" in c1.text and "not configured" in c1.text.lower()
     review = svc.recent_reviews()[0]
     assert review.id == c1.review_id and review.subject == "chat"
     assert svc.history() == [
@@ -303,7 +307,8 @@ def test_chat_grounding_includes_question_and_persists_warnings(tmp_path):
 def test_deterministic_chat_without_packet(tmp_path):
     svc = MentorService(_repo(tmp_path))
     reply = svc.chat("O que é RSI?")
-    assert reply.used_llm is False and "LLM" in reply.text
+    assert reply.used_llm is False and "LLM" in reply.text and "not configured" in reply.text.lower()
+    assert "not investment advice" in reply.text.lower()
     assert "não é recomendação de investimento" in reply.text.lower()
     assert svc.recent_reviews()[0].subject == "chat"
     assert len(svc.history()) == 2

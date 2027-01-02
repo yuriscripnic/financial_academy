@@ -181,7 +181,10 @@ def test_rsi_params_defaults_and_validation():
 def test_rsi_metadata():
     s = RsiReversionStrategy()
     assert RsiReversionStrategy.name == "rsi_reversion"
-    assert RsiReversionStrategy.title_pt == "Reversão ao RSI com alvos fixos"
+    assert (
+        RsiReversionStrategy.title_pt
+        == "RSI Mean Reversion with Fixed Targets (Reversão ao RSI com Alvos Fixos)"
+    )
     assert RsiReversionStrategy.description_pt.strip() != ""
     assert isinstance(s.params, RsiReversionParams)
     assert s.required_indicators() == ("rsi",)

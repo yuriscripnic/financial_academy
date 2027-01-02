@@ -386,7 +386,7 @@ def test_dividend_split_and_returns() -> None:
     assert res.methodology_notes
     joined = " ".join(res.methodology_notes).lower()
     assert "entry_date < ex_date <= exit_date" in joined
-    assert "não reinvestidos" in joined
+    assert "not reinvested" in joined
     assert "lump-sum" in joined
 
     # Request window: venue-local calendar dates converted to UTC.
@@ -583,7 +583,7 @@ def test_missing_macro_points_yield_no_benchmark_with_note() -> None:
     )
     assert res.benchmark is None
     assert len(res.provenance) == 2
-    assert any("sem observ" in note for note in res.methodology_notes)
+    assert any("no observations" in note for note in res.methodology_notes)
 
 
 def test_macro_provider_error_yields_no_benchmark_with_note() -> None:
@@ -605,7 +605,7 @@ def test_macro_provider_error_yields_no_benchmark_with_note() -> None:
     )
     assert res.benchmark is None
     assert res.provenance == [_bars_provenance("fake")]
-    assert any("indisponível" in note for note in res.methodology_notes)
+    assert any("unavailable" in note for note in res.methodology_notes)
 
 
 def test_missing_macro_provider_yields_no_benchmark_with_note() -> None:
@@ -950,8 +950,9 @@ def test_corporate_actions_data_unavailable_degrades_with_price_return_note() ->
     assert res.final_value_native == Money(Decimal("1200"), "BRL")
     joined = " ".join(res.methodology_notes)
     assert "price-return only" in joined
-    assert "apenas de preço" in joined
-    assert "dividendos e splits" in joined.lower()
+    assert "retorno apenas de preço" in joined
+    assert "dividends (dividendos)" in joined.lower()
+    assert "splits (desdobramentos)" in joined.lower()
 
 
 def test_provider_without_corporate_action_support_is_labeled_price_return_only() -> None:
@@ -981,7 +982,7 @@ def test_provider_without_corporate_action_support_is_labeled_price_return_only(
     assert provider.action_requests == []
     joined = " ".join(res.methodology_notes)
     assert "price-return only" in joined
-    assert "apenas de preço" in joined
+    assert "retorno apenas de preço" in joined
 
 
 def test_normal_empty_corporate_actions_list_is_not_labeled_unavailable() -> None:
@@ -1005,8 +1006,8 @@ def test_normal_empty_corporate_actions_list_is_not_labeled_unavailable() -> Non
     assert provider.action_requests == [("B3:X", date(2024, 1, 2), date(2024, 1, 3))]
     joined = " ".join(res.methodology_notes).lower()
     assert "price-return only" not in joined
-    assert "apenas de preço" not in joined
-    assert "indisponível" not in joined
+    assert "retorno apenas de preço" not in joined
+    assert "unavailable" not in joined
 
 
 def test_slippage_adjusts_execution_prices_and_units() -> None:
@@ -1039,7 +1040,7 @@ def test_slippage_adjusts_execution_prices_and_units() -> None:
     assert res.costs == Money(Decimal("0"), "BRL")
     assert res.total_return == pytest.approx(float(expected_units * Decimal("11.988") / 1000 - 1))
     joined = " ".join(res.methodology_notes).lower()
-    assert "preços de execução" in joined
+    assert "execution prices" in joined
 
 
 

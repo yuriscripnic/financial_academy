@@ -1,4 +1,4 @@
-"""Build the bounded pt-BR context supplied to the mentor LLM.
+"""Build the bounded English context supplied to the mentor LLM.
 
 The context is assembled only from deterministic artifacts: the review packet
 (facts, observations, limitations), the learner profile, the recent learning
@@ -21,7 +21,7 @@ MAX_JOURNAL_ENTRIES = 10
 MAX_RECENT_REVIEWS = 5
 MAX_REVIEW_CHARS = 500
 MAX_ARTICLE_CHARS = 1200
-_EXPLANATION_SECTION = "Explicação"
+_EXPLANATION_SECTIONS = ("Explanation", "Explicação")
 
 
 def format_value(value: Any) -> str:
@@ -35,20 +35,20 @@ def format_value(value: Any) -> str:
 
 def _packet_section(packet: ReviewPacket | None) -> list[str]:
     if packet is None:
-        return ["sem pacote de análise fornecido."]
+        return ["no packet provided."]
     lines = [
         f"subject={packet.subject}",
         f"subject_id={packet.subject_id}",
         f"generated_at={packet.generated_at.isoformat()}",
     ]
     if packet.facts:
-        lines.append("fatos:")
+        lines.append("facts:")
         for key, value in packet.facts.items():
             lines.append(f"{key}={format_value(value)}")
     else:
-        lines.append("fatos: (nenhum)")
+        lines.append("facts: (none)")
     if packet.observations:
-        lines.append("observacoes:")
+        lines.append("observations:")
         for observation in packet.observations:
             kind = observation.kind.value.upper()
             evidence = (
@@ -56,38 +56,38 @@ def _packet_section(packet: ReviewPacket | None) -> list[str]:
                     f"{key}={format_value(value)}"
                     for key, value in sorted(observation.evidence.items())
                 )
-                or "nenhuma"
+                or "none"
             )
-            refs = ", ".join(observation.source_refs) or "nenhuma"
+            refs = ", ".join(observation.source_refs) or "none"
             lines.append(
                 f"[{kind}] {observation.code}: {observation.title} — "
                 f"{observation.detail} (evidence: {evidence}; refs: {refs})"
             )
     else:
-        lines.append("observacoes: (nenhuma)")
+        lines.append("observations: (none)")
     if packet.limitations:
-        lines.append("limitacoes:")
+        lines.append("limitations:")
         lines.extend(f"- {item}" for item in packet.limitations)
     else:
-        lines.append("limitacoes: (nenhuma)")
+        lines.append("limitations: (none)")
     return lines
 
 
 def _profile_section(profile: LearningProfile) -> list[str]:
-    goals = "; ".join(profile.goals) if profile.goals else "(nenhum)"
-    topics = "; ".join(profile.topics_studied) if profile.topics_studied else "(nenhum)"
+    goals = "; ".join(profile.goals) if profile.goals else "(none)"
+    topics = "; ".join(profile.topics_studied) if profile.topics_studied else "(none)"
     return [
-        f"nivel={profile.experience_level}",
-        f"tolerancia_risco={profile.self_declared_risk_tolerance}",
-        f"objetivos={goals}",
-        f"topicos_estudados={topics}",
+        f"level={profile.experience_level}",
+        f"risk_tolerance={profile.self_declared_risk_tolerance}",
+        f"goals={goals}",
+        f"topics_studied={topics}",
     ]
 
 
 def _journal_section(journal: Sequence[JournalEntry]) -> list[str]:
     entries = list(journal)[:MAX_JOURNAL_ENTRIES]
     if not entries:
-        return ["(sem registros no diário)"]
+        return ["(no journal entries)"]
     return [
         f"- [{entry.subject_type}:{entry.subject_id}] "
         f"{entry.created_at.isoformat()}: {entry.note}"
@@ -98,7 +98,7 @@ def _journal_section(journal: Sequence[JournalEntry]) -> list[str]:
 def _reviews_section(reviews: Sequence[MentorReviewRecord]) -> list[str]:
     records = list(reviews)[:MAX_RECENT_REVIEWS]
     if not records:
-        return ["(nenhuma revisão anterior)"]
+        return ["(no previous reviews)"]
     return [
         f"- [{record.subject}] {record.subject_id} (id={record.id}): "
         f"{record.response_text[:MAX_REVIEW_CHARS]}"
@@ -108,10 +108,17 @@ def _reviews_section(reviews: Sequence[MentorReviewRecord]) -> list[str]:
 
 def _articles_section(articles: Sequence[EducationArticle]) -> list[str]:
     if not articles:
-        return ["(nenhum material didático disponível)"]
+        return ["(no learning material available)"]
     lines: list[str] = []
     for article in articles:
-        explanation = (article.sections.get(_EXPLANATION_SECTION) or "").strip()
+        explanation = next(
+            (
+                (article.sections.get(heading) or "").strip()
+                for heading in _EXPLANATION_SECTIONS
+                if (article.sections.get(heading) or "").strip()
+            ),
+            "",
+        )
         excerpt = explanation[:MAX_ARTICLE_CHARS]
         lines.append(f"- {article.title} (slug={article.slug}): {excerpt}")
     return lines
@@ -125,14 +132,14 @@ def build_context(
     journal: Sequence[JournalEntry] = (),
     question: str | None = None,
 ) -> str:
-    """Render the bounded pt-BR context for the mentor LLM."""
+    """Render the bounded English context for the mentor LLM."""
     sections: list[tuple[str, list[str]]] = [
-        ("PACOTE", _packet_section(packet)),
-        ("PERFIL", _profile_section(profile)),
-        ("DIÁRIO", _journal_section(journal)),
-        ("REVISÕES ANTERIORES", _reviews_section(recent_reviews)),
-        ("MATERIAL DIDÁTICO", _articles_section(articles)),
-        ("PERGUNTA", [question if question is not None else "(nenhuma pergunta)"]),
+        ("PACKET", _packet_section(packet)),
+        ("PROFILE", _profile_section(profile)),
+        ("JOURNAL", _journal_section(journal)),
+        ("PREVIOUS REVIEWS", _reviews_section(recent_reviews)),
+        ("LEARNING MATERIAL", _articles_section(articles)),
+        ("QUESTION", [question if question is not None else "(no question)"]),
     ]
     blocks = [heading + "\n" + "\n".join(lines) for heading, lines in sections]
     return "\n\n".join(blocks)

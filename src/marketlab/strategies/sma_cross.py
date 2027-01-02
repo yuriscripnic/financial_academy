@@ -44,11 +44,14 @@ class SmaCrossStrategy(Strategy):
     """
 
     name: ClassVar[str] = "sma_cross"
-    title_pt: ClassVar[str] = "Cruzamento de médias com stop ATR"
+    title_pt: ClassVar[str] = (
+        "Moving Average Crossover with ATR Stop (Cruzamento de Médias com Stop ATR)"
+    )
     description_pt: ClassVar[str] = (
-        "Acompanhamento de tendência: compra quando a SMA rápida cruza acima da SMA "
-        "lenta com a posição plana e encerra a posição comprada quando a SMA rápida "
-        "cruza abaixo; stop calculado como close menos múltiplo do ATR."
+        "Trend following: buys when the fast SMA crosses above the slow SMA with "
+        "the position flat and closes the long position when the fast SMA crosses "
+        "below; stop-loss (stop de perda) calculated as the close minus a multiple "
+        "of ATR."
     )
     params_model: ClassVar[type[BaseModel]] = SmaCrossParams
 
@@ -72,7 +75,7 @@ class SmaCrossStrategy(Strategy):
         if len(bars) <= params.slow_period + params.atr_period:
             return _hold(
                 "insufficient_history",
-                "Histórico insuficiente para a SMA lenta e o ATR com aquecimento confiável.",
+                "Insufficient history for the slow SMA and ATR with reliable warm-up.",
                 {"history": float(len(bars))},
             )
 
@@ -94,7 +97,7 @@ class SmaCrossStrategy(Strategy):
         ):
             return _hold(
                 "insufficient_history",
-                "Indicadores ainda indefinidos (NaN) para o histórico disponível.",
+                "Indicators are still undefined (NaN) for the available history.",
                 {"history": float(len(bars))},
             )
 
@@ -119,8 +122,9 @@ class SmaCrossStrategy(Strategy):
                 reason=SignalReason(
                     code="sma_cross_up",
                     message=(
-                        f"Cruzamento de alta: SMA rápida ({fast_last:.4f}) acima da SMA "
-                        f"lenta ({slow_last:.4f}); stop ATR em {stop_loss}."
+                        f"Golden cross (cruzamento de alta): fast SMA "
+                        f"({fast_last:.4f}) above slow SMA ({slow_last:.4f}); "
+                        f"ATR stop-loss at {stop_loss}."
                     ),
                     values=values,
                 ),
@@ -132,15 +136,16 @@ class SmaCrossStrategy(Strategy):
                 reason=SignalReason(
                     code="sma_cross_down",
                     message=(
-                        f"Cruzamento de baixa: SMA rápida ({fast_last:.4f}) abaixo da SMA "
-                        f"lenta ({slow_last:.4f}); encerrar posição comprada."
+                        f"Death cross (cruzamento de baixa): fast SMA "
+                        f"({fast_last:.4f}) below slow SMA ({slow_last:.4f}); "
+                        f"close the long position."
                     ),
                     values=values,
                 ),
             )
         return _hold(
             "no_signal",
-            "Sem cruzamento das médias aplicável à posição atual.",
+            "No moving-average crossover applicable to the current position.",
             values,
         )
 

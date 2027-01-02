@@ -346,6 +346,7 @@ requisições aos provedores e precisa de internet.
 - [`docs/financial-products/`](docs/financial-products/),
   [`docs/technical-analysis/`](docs/technical-analysis/) e
   [`docs/trading-strategies/`](docs/trading-strategies/) — material didático em
-  português (também exibido na página Aprender).
+  inglês com termos importantes em português (também exibido na página
+  Aprender).
 - [`docs/superpowers/specs/2026-12-31-financial-market-lab-design.md`](docs/superpowers/specs/2026-12-31-financial-market-lab-design.md)
   — especificação de design do projeto.

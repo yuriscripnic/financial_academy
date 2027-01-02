@@ -18,11 +18,12 @@ headings (lines matching ``^##\\s+(.+)$``). The section key is the heading text
 without ``## `` and the value is the stripped content up to the next H2. The
 parser is line-based and does not interpret fenced code blocks: article code
 samples must not contain lines that start with ``## ``. Duplicate H2 headings
-are a validation error. The required sections are ``Explicação``, ``Exemplo``,
-``Erros comuns`` and ``Exercícios`` and each must have non-empty content;
-additional H2 sections such as ``Fontes`` are allowed and kept in
+are a validation error. The required sections are ``Explanation``, ``Example``,
+``Common mistakes`` and ``Exercises`` and each must have non-empty content;
+additional H2 sections such as ``Sources`` are allowed and kept in
 ``sections``. Text before the first H2 (other than front matter) is kept in
-``body`` but is not part of any section.
+``body`` but is not part of any section. Articles are written in English with
+important Brazilian market terms in Brazilian Portuguese in parentheses.
 
 Missing category subdirectories are ignored. A missing root directory is a
 ``ContentValidationError``. Every validation failure includes the offending
@@ -45,10 +46,10 @@ CATEGORIES: tuple[str, ...] = (
     "trading-strategies",
 )
 REQUIRED_SECTIONS: tuple[str, ...] = (
-    "Explicação",
-    "Exemplo",
-    "Erros comuns",
-    "Exercícios",
+    "Explanation",
+    "Example",
+    "Common mistakes",
+    "Exercises",
 )
 
 _FRONT_MATTER_DELIMITER = "---"

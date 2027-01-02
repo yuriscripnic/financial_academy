@@ -38,15 +38,16 @@ Section 11). Checked items are implemented and verified in this repository.
 - [x] Performance metrics (total return, CAGR, volatility, Sharpe, Sortino,
   max drawdown, win rate, profit factor) and CDI benchmark curve.
 - [x] Educational content library loader/validator (front matter + required
-  sections `Explicação`, `Exemplo`, `Erros comuns`, `Exercícios`) and sample
-  pt-BR articles:
-  - `docs/financial-products/acoes-e-etfs.md`
-  - `docs/financial-products/criptomoedas.md`
-  - `docs/financial-products/renda-fixa-e-titulos-publicos.md`
+  sections `Explanation`, `Example`, `Common mistakes`, `Exercises`) and sample
+  English articles preserving key Brazilian Portuguese terms in parentheses,
+  with LaTeX formulas and illustrative charts:
+  - `docs/financial-products/stocks-and-etfs.md`
+  - `docs/financial-products/cryptocurrencies.md`
+  - `docs/financial-products/fixed-income-and-government-bonds.md`
   - `docs/technical-analysis/sma.md`
   - `docs/technical-analysis/rsi.md`
-  - `docs/trading-strategies/cruzamento-de-medias.md`
-  - `docs/trading-strategies/erros-comuns-em-backtests.md`
+  - `docs/trading-strategies/moving-average-crossover.md`
+  - `docs/trading-strategies/common-backtest-mistakes.md`
 - [x] Streamlit Instrument Explorer page: on-demand OHLCV fetch, SMA/EMA/
   Bollinger overlays, bars table, provenance and data-quality display.
 

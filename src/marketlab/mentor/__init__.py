@@ -8,7 +8,8 @@ an LLM and never producing financial numbers on their own.
 The optional LLM path lives in :mod:`marketlab.mentor.llm` and
 :mod:`marketlab.mentor.service`: it receives only the bounded deterministic
 context, is guarded by :mod:`marketlab.mentor.grounding`, and falls back to
-deterministic pt-BR text when no LLM is configured.
+deterministic English text (preserving important Brazilian Portuguese terms in
+parentheses) when no LLM is configured.
 """
 
 from marketlab.mentor.diagnostics import (

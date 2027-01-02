@@ -49,11 +49,15 @@ class RsiReversionStrategy(Strategy):
     """
 
     name: ClassVar[str] = "rsi_reversion"
-    title_pt: ClassVar[str] = "Reversão ao RSI com alvos fixos"
+    title_pt: ClassVar[str] = (
+        "RSI Mean Reversion with Fixed Targets (Reversão ao RSI com Alvos Fixos)"
+    )
     description_pt: ClassVar[str] = (
-        "Reversão à média: compra quando o RSI cruza para baixo da zona de sobrevenda "
-        "e, se allow_short estiver ativo, vende a descoberto quando cruza para cima da "
-        "sobrecompra; sai no nível de saída com stop e alvo percentuais fixos."
+        "Mean reversion (reversão à média): buys when the RSI crosses below the "
+        "oversold (sobrevendido) zone and, if allow_short is enabled, sells short "
+        "when it crosses above the overbought (sobrecomprado) zone; exits at the "
+        "exit level with fixed percentage stop-loss (stop de perda) and take-profit "
+        "(alvo de lucro) targets."
     )
     params_model: ClassVar[type[BaseModel]] = RsiReversionParams
 
@@ -77,7 +81,7 @@ class RsiReversionStrategy(Strategy):
         if len(bars) <= params.period + 1:
             return _hold(
                 "insufficient_history",
-                "Histórico insuficiente para o RSI com aquecimento confiável.",
+                "Insufficient history for the RSI with reliable warm-up.",
                 {"history": float(len(bars))},
             )
 
@@ -88,7 +92,7 @@ class RsiReversionStrategy(Strategy):
         if math.isnan(prev_rsi) or math.isnan(cur_rsi):
             return _hold(
                 "insufficient_history",
-                "RSI ainda indefinido (NaN) para o histórico disponível.",
+                "RSI is still undefined (NaN) for the available history.",
                 {"history": float(len(bars))},
             )
 
@@ -112,9 +116,10 @@ class RsiReversionStrategy(Strategy):
                     reason=SignalReason(
                         code="rsi_oversold",
                         message=(
-                            f"RSI cruzou abaixo de {params.oversold:g} "
-                            f"(de {prev_rsi:.2f} para {cur_rsi:.2f}); compra por "
-                            f"reversão com stop em {stop_loss} e alvo em {take_profit}."
+                            f"RSI crossed below {params.oversold:g} "
+                            f"(from {prev_rsi:.2f} to {cur_rsi:.2f}); "
+                            f"mean-reversion buy with stop-loss at {stop_loss} "
+                            f"and take-profit at {take_profit}."
                         ),
                         values=values,
                     ),
@@ -133,9 +138,10 @@ class RsiReversionStrategy(Strategy):
                     reason=SignalReason(
                         code="rsi_overbought",
                         message=(
-                            f"RSI cruzou acima de {params.overbought:g} "
-                            f"(de {prev_rsi:.2f} para {cur_rsi:.2f}); venda a descoberto "
-                            f"por reversão com stop em {stop_loss} e alvo em {take_profit}."
+                            f"RSI crossed above {params.overbought:g} "
+                            f"(from {prev_rsi:.2f} to {cur_rsi:.2f}); "
+                            f"mean-reversion short sale with stop-loss at "
+                            f"{stop_loss} and take-profit at {take_profit}."
                         ),
                         values=values,
                     ),
@@ -149,8 +155,8 @@ class RsiReversionStrategy(Strategy):
                 reason=SignalReason(
                     code="rsi_exit",
                     message=(
-                        f"RSI em {cur_rsi:.2f} atingiu o nível de saída "
-                        f"{params.exit_level:g}; encerrar posição comprada."
+                        f"RSI at {cur_rsi:.2f} reached the exit level "
+                        f"{params.exit_level:g}; close the long position."
                     ),
                     values=values,
                 ),
@@ -161,15 +167,15 @@ class RsiReversionStrategy(Strategy):
                 reason=SignalReason(
                     code="rsi_exit",
                     message=(
-                        f"RSI em {cur_rsi:.2f} atingiu o nível de saída "
-                        f"{params.exit_level:g}; encerrar posição vendida."
+                        f"RSI at {cur_rsi:.2f} reached the exit level "
+                        f"{params.exit_level:g}; close the short position."
                     ),
                     values=values,
                 ),
             )
         return _hold(
             "no_signal",
-            "Sem sinal de entrada ou saída do RSI para a posição atual.",
+            "No RSI entry or exit signal for the current position.",
             values,
         )
 

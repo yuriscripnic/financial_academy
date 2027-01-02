@@ -6,7 +6,8 @@ never confuses them:
 * ``facts``: raw values copied deterministically from backtest or case-study
   outputs, with no interpretation;
 * ``observations``: rule-based interpretations, each with a ``kind``, a
-  machine-readable ``code``, a pt-BR explanation, numeric ``evidence`` and
+  machine-readable ``code``, an English explanation preserving important
+  Brazilian Portuguese terms in parentheses, numeric ``evidence`` and
   ``source_refs`` pointing back to the originating artifact;
 * ``limitations``: known methodological caveats that always travel with the
   packet.

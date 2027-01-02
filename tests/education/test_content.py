@@ -10,7 +10,7 @@ from marketlab.education.content import (
 )
 
 DOCS = Path(__file__).resolve().parents[2] / "docs"
-REQUIRED = {"Explicação", "Exemplo", "Erros comuns", "Exercícios"}
+REQUIRED = {"Explanation", "Example", "Common mistakes", "Exercises"}
 
 
 def test_sample_articles_have_required_sections():
@@ -24,16 +24,16 @@ def test_sample_articles_have_required_sections():
 def test_missing_section_or_frontmatter_raises(tmp_path: Path):
     bad = tmp_path / "financial-products" / "bad.md"
     bad.parent.mkdir(parents=True)
-    bad.write_text("---\ntitle: X\ncategory: produtos\n---\n## Explicação\napenas isto\n", encoding="utf-8")
+    bad.write_text("---\ntitle: X\ncategory: produtos\n---\n## Explanation\nonly this\n", encoding="utf-8")
     with pytest.raises(ContentValidationError):
         EducationLibrary(tmp_path).articles()
 
 
 VALID_BODY = (
-    "## Explicação\n\nTexto de explicação.\n\n"
-    "## Exemplo\n\nTexto de exemplo.\n\n"
-    "## Erros comuns\n\nTexto de erros.\n\n"
-    "## Exercícios\n\nTexto de exercícios.\n"
+    "## Explanation\n\nExplanation text.\n\n"
+    "## Example\n\nExample text.\n\n"
+    "## Common mistakes\n\nMistakes text.\n\n"
+    "## Exercises\n\nExercises text.\n"
 )
 
 
@@ -60,53 +60,56 @@ def test_sample_articles_cover_expected_slugs_categories_and_disclaimer():
     lib = EducationLibrary(DOCS)
     by_slug = {a.slug: a for a in lib.articles()}
     expected = {
-        "acoes-e-etfs": "financial-products",
-        "criptomoedas": "financial-products",
-        "renda-fixa-e-titulos-publicos": "financial-products",
+        "stocks-and-etfs": "financial-products",
+        "cryptocurrencies": "financial-products",
+        "fixed-income-and-government-bonds": "financial-products",
         "sma": "technical-analysis",
         "rsi": "technical-analysis",
-        "cruzamento-de-medias": "trading-strategies",
-        "erros-comuns-em-backtests": "trading-strategies",
+        "moving-average-crossover": "trading-strategies",
+        "common-backtest-mistakes": "trading-strategies",
     }
+    assert set(by_slug) == set(expected)
     for slug, category in expected.items():
         assert by_slug[slug].category == category
     for article in by_slug.values():
         assert article.title.strip()
         for name in REQUIRED:
             assert article.sections[name].strip()
-        assert article.sections["Fontes"].strip()
+        assert article.sections["Sources"].strip()
         last_line = article.body.rstrip().splitlines()[-1]
-        assert "não constitui recomendação de investimento" in last_line
+        assert "not investment advice" in last_line
+        assert "(não constitui recomendação de investimento)" in last_line
         assert article.path.is_file()
+        assert article.path.stem == article.slug
         assert "category:" not in article.body
 
 
 def test_parses_front_matter_body_and_sections(tmp_path: Path):
     body = (
-        "## Explicação\n\n  Linha um.\n\nLinha dois.  \n\n"
-        "## Exemplo\n\n### Subseção\n\nDetalhe.\n\n"
-        "## Erros comuns\n\nErro.\n\n"
-        "## Exercícios\n\n1. Pergunta. Resposta: 42.\n\n"
-        "## Fontes\n\nFonte oficial.\n"
+        "## Explanation\n\n  Line one.\n\nLine two.  \n\n"
+        "## Example\n\n### Subsection\n\nDetail.\n\n"
+        "## Common mistakes\n\nMistake.\n\n"
+        "## Exercises\n\n1. Question. Answer: 42.\n\n"
+        "## Sources\n\nOfficial source.\n"
     )
-    path = _write(tmp_path, "technical-analysis", "exemplo", title="Meu Artigo", body=body)
+    path = _write(tmp_path, "technical-analysis", "exemplo", title="My Article", body=body)
     lib = EducationLibrary(tmp_path)
     articles = lib.articles()
     assert len(articles) == 1
     article = articles[0]
     assert isinstance(article, EducationArticle)
     assert article.slug == "exemplo"
-    assert article.title == "Meu Artigo"
+    assert article.title == "My Article"
     assert article.category == "technical-analysis"
     assert article.path == path
-    assert article.body.startswith("## Explicação")
+    assert article.body.startswith("## Explanation")
     assert "title:" not in article.body
     assert article.sections == {
-        "Explicação": "Linha um.\n\nLinha dois.",
-        "Exemplo": "### Subseção\n\nDetalhe.",
-        "Erros comuns": "Erro.",
-        "Exercícios": "1. Pergunta. Resposta: 42.",
-        "Fontes": "Fonte oficial.",
+        "Explanation": "Line one.\n\nLine two.",
+        "Example": "### Subsection\n\nDetail.",
+        "Common mistakes": "Mistake.",
+        "Exercises": "1. Question. Answer: 42.",
+        "Sources": "Official source.",
     }
     assert lib.get("exemplo") == article
 
@@ -184,19 +187,19 @@ def test_missing_or_empty_required_section_raises(tmp_path: Path):
         missing_root,
         "technical-analysis",
         "x",
-        body="## Explicação\n\nA\n\n## Exemplo\n\nB\n\n## Erros comuns\n\nC\n",
+        body="## Explanation\n\nA\n\n## Example\n\nB\n\n## Common mistakes\n\nC\n",
     )
     with pytest.raises(ContentValidationError) as excinfo:
         EducationLibrary(missing_root).articles()
     assert str(path) in str(excinfo.value)
-    assert "Exercícios" in str(excinfo.value)
+    assert "Exercises" in str(excinfo.value)
 
     empty_root = tmp_path / "vazio"
     _write(
         empty_root,
         "technical-analysis",
         "x",
-        body="## Explicação\n\nA\n\n## Exemplo\n\nB\n\n## Erros comuns\n\nC\n\n## Exercícios\n\n   \n",
+        body="## Explanation\n\nA\n\n## Example\n\nB\n\n## Common mistakes\n\nC\n\n## Exercises\n\n   \n",
     )
     with pytest.raises(ContentValidationError):
         EducationLibrary(empty_root).articles()
@@ -207,7 +210,7 @@ def test_duplicate_h2_raises(tmp_path: Path):
         tmp_path,
         "technical-analysis",
         "dup",
-        body=VALID_BODY + "\n## Exemplo\n\nDe novo.\n",
+        body=VALID_BODY + "\n## Example\n\nAgain.\n",
     )
     with pytest.raises(ContentValidationError) as excinfo:
         EducationLibrary(tmp_path).articles()
@@ -227,3 +230,25 @@ def test_article_is_frozen(tmp_path: Path):
     article = EducationLibrary(tmp_path).get("x")
     with pytest.raises(ValidationError):
         article.title = "outro"  # type: ignore[misc]
+
+
+def test_sample_articles_include_latex_and_chart_directives():
+    lib = EducationLibrary(DOCS)
+    by_slug = {a.slug: a for a in lib.articles()}
+    expected_charts = {
+        "sma": "sma_example",
+        "rsi": "rsi_example",
+        "moving-average-crossover": "crossover_example",
+        "fixed-income-and-government-bonds": "compound_interest_example",
+        "common-backtest-mistakes": "drawdown_example",
+    }
+    for slug, chart_id in expected_charts.items():
+        body = by_slug[slug].body
+        assert "$$" in body
+        assert f"```marketlab-chart\n{chart_id}\n```" in body
+        assert "illustrative" in body.lower()
+    for slug in ("stocks-and-etfs", "cryptocurrencies", "fixed-income-and-government-bonds"):
+        assert "$$" in by_slug[slug].body
+    for article in by_slug.values():
+        assert "## Explanation" in article.body
+        assert "## Sources" in article.body

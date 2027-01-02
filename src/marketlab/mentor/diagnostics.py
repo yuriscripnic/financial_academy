@@ -2,8 +2,9 @@
 
 Every function in this module is pure and deterministic (apart from the
 ``generated_at`` timestamp): it reads backtest or case-study outputs, emits
-fixed rule-based observations with pt-BR explanations, attaches numeric
-evidence and source references, and lists known limitations. No LLM is called
+fixed rule-based observations with English explanations (preserving important
+Brazilian Portuguese terms in parentheses), attaches numeric evidence and
+source references, and lists known limitations. No LLM is called
 and no market data is fabricated or recomputed differently from the source
 engines.
 
@@ -50,36 +51,41 @@ _MIN_SENSITIVITY_RANGE = 0.05
 
 COMMON_LIMITATIONS: list[str] = [
     (
-        "Os resultados dependem da qualidade dos dados históricos e do provedor; "
-        "lacunas, atrasos ou ajustes diferentes podem alterar as conclusões."
+        "Results depend on the quality of historical data and the provider; "
+        "gaps, delays or different adjustments may change the conclusions."
     ),
     (
-        "Datas de dividendos e desdobramentos são simplificadas e baseadas nos "
-        "dados do provedor."
+        "Dividend (dividendos) and split (desdobramentos) dates are simplified "
+        "and based on provider data."
     ),
-    "Impostos e tributos não são modelados.",
+    "Taxes (impostos) and levies are not modeled.",
     (
-        "Há viés de sobrevivência porque o universo considera instrumentos "
-        "listados atualmente."
+        "There is survivorship bias (viés de sobrevivência) because the universe "
+        "considers currently listed instruments."
     ),
-    "Desempenho passado não garante resultados futuros.",
-    "Conteúdo educacional, não é recomendação de investimento.",
+    "Past performance does not guarantee future results.",
+    "Educational content, not investment advice (não é recomendação de investimento).",
 ]
 
-_CASE_STUDY_EXTRA_LIMITATION = "Impostos não modelados; dividendos não reinvestidos."
+_CASE_STUDY_EXTRA_LIMITATION = (
+    "Taxes (impostos) not modeled; dividends (dividendos) not reinvested."
+)
 
 #: Paper-trading specific limitations appended to :data:`COMMON_LIMITATIONS`.
 PAPER_LIMITATIONS: list[str] = [
     (
-        "Execuções simuladas usam a última cotação disponível com os custos e o "
-        "slippage configurados; preços praticados no mercado real podem diferir."
+        "Simulated executions use the last available quote with the configured "
+        "costs and slippage; prices in the real market may differ."
     ),
-    "Não há execuções parciais: cada ordem é integralmente preenchida ou rejeitada.",
-    "Não há livro de ofertas nem modelagem de liquidez ou profundidade de mercado.",
-    "Cada conta de paper trading acompanha um único instrumento e uma única moeda.",
+    "There are no partial fills: every order is fully filled or rejected.",
     (
-        "Não há agendamento automático: stops, ordens abertas e avaliações de "
-        "estratégia só são processados quando o usuário solicita."
+        "There is no order book (livro de ofertas) nor modeling of liquidity or "
+        "market depth."
+    ),
+    "Each paper trading account tracks a single instrument and a single currency.",
+    (
+        "There is no automatic scheduling: stops (stop de perda), open orders and "
+        "strategy evaluations are only processed when the user requests."
     ),
 ]
 
@@ -97,11 +103,11 @@ def review_backtest(report: BacktestReport) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.RISK,
                 code="high_drawdown",
-                title="Drawdown elevado",
+                title="High drawdown (queda máxima)",
                 detail=(
-                    f"O drawdown máximo de {metrics.max_drawdown:.2%} atingiu ou superou "
-                    f"{MAX_DRAWDOWN_HIGH:.0%}. Avalie se a queda máxima é compatível com "
-                    "seu plano e com o tamanho das posições."
+                    f"The maximum drawdown of {metrics.max_drawdown:.2%} reached or "
+                    f"exceeded {MAX_DRAWDOWN_HIGH:.0%}. Assess whether the maximum "
+                    "decline is compatible with your plan and position sizes."
                 ),
                 evidence={"max_drawdown": float(metrics.max_drawdown)},
                 source_refs=refs,
@@ -113,11 +119,11 @@ def review_backtest(report: BacktestReport) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.RISK,
                 code="small_sample",
-                title="Amostra pequena de operações",
+                title="Small sample size (tamanho da amostra)",
                 detail=(
-                    f"A simulação tem {metrics.trades} operações, abaixo de {MIN_TRADES}; "
-                    "estatísticas de acerto e resultado podem ser fruto de sorte ou de "
-                    "poucos eventos."
+                    f"The simulation has {metrics.trades} trades, below {MIN_TRADES}; "
+                    "win-rate and outcome statistics may be the result of luck or a few "
+                    "events."
                 ),
                 evidence={"trades": int(metrics.trades)},
                 source_refs=refs,
@@ -139,12 +145,12 @@ def review_backtest(report: BacktestReport) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.RISK,
                 code="cost_impact",
-                title="Custos consomem parcela relevante do lucro bruto",
+                title="Costs (custos) consume a relevant share of gross profit",
                 detail=(
-                    f"Os custos das operações ({costs_total:.2f}) representam "
-                    f"{share:.0%} do lucro bruto das operações vencedoras "
-                    f"({gross_profit:.2f}), no limite de {COST_SHARE_HIGH:.0%}. "
-                    "Revise o modelo de custos e a frequência de giro."
+                    f"Trading costs ({costs_total:.2f}) represent "
+                    f"{share:.0%} of the gross profit of winning trades "
+                    f"({gross_profit:.2f}), at the {COST_SHARE_HIGH:.0%} threshold. "
+                    "Review the cost model and turnover frequency."
                 ),
                 evidence={
                     "costs_total": costs_total,
@@ -161,11 +167,11 @@ def review_backtest(report: BacktestReport) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.QUESTION,
                 code="underperforms_benchmark",
-                title="Desempenho abaixo do benchmark",
+                title="Performance below benchmark (referência)",
                 detail=(
-                    f"O retorno da estratégia ({metrics.total_return:.2%}) ficou abaixo de "
-                    f"{target.name} ({target.total_return:.2%}). Pergunte-se se o risco "
-                    "assumido se justifica frente à alternativa de referência."
+                    f"The strategy return ({metrics.total_return:.2%}) was below "
+                    f"{target.name} ({target.total_return:.2%}). Ask yourself whether "
+                    "the risk taken is justified compared with the reference alternative."
                 ),
                 evidence={
                     "strategy_return": float(metrics.total_return),
@@ -180,11 +186,11 @@ def review_backtest(report: BacktestReport) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.STRENGTH,
                 code="beats_benchmark",
-                title="Desempenho acima do benchmark",
+                title="Performance above benchmark (referência)",
                 detail=(
-                    f"O retorno da estratégia ({metrics.total_return:.2%}) superou "
-                    f"{target.name} ({target.total_return:.2%}) no período simulado; "
-                    "verifique se a vantagem se mantém em outros períodos e custos."
+                    f"The strategy return ({metrics.total_return:.2%}) exceeded "
+                    f"{target.name} ({target.total_return:.2%}) in the simulated period; "
+                    "check whether the advantage holds in other periods and costs."
                 ),
                 evidence={
                     "strategy_return": float(metrics.total_return),
@@ -201,11 +207,11 @@ def review_backtest(report: BacktestReport) -> ReviewPacket:
                 MentorObservation(
                     kind=ObservationKind.STRENGTH,
                     code="asymmetric_payoff",
-                    title="Ganhos assimétricos apesar da taxa de acerto baixa",
+                    title="Asymmetric gains despite low win rate",
                     detail=(
-                        f"Taxa de acerto de {metrics.win_rate:.0%} com fator de lucro "
-                        f"{metrics.profit_factor:.2f}: poucos acertos grandes compensam "
-                        "muitas perdas pequenas. É preciso tolerar sequências de perdas."
+                        f"Win rate of {metrics.win_rate:.0%} with profit factor "
+                        f"{metrics.profit_factor:.2f}: a few large wins offset many "
+                        "small losses. You need to tolerate losing streaks."
                     ),
                     evidence={
                         "win_rate": float(metrics.win_rate),
@@ -219,12 +225,12 @@ def review_backtest(report: BacktestReport) -> ReviewPacket:
                 MentorObservation(
                     kind=ObservationKind.RISK,
                     code="big_losses_hidden",
-                    title="Taxa de acerto alta com prejuízo acumulado",
+                    title="High win rate with accumulated loss",
                     detail=(
-                        f"Taxa de acerto de {metrics.win_rate:.0%}, porém fator de lucro "
-                        f"{metrics.profit_factor:.2f} (abaixo de 1,0): as perdas pontuais "
-                        "superam os ganhos frequentes. Revise o controle de risco e os "
-                        "stops."
+                        f"Win rate of {metrics.win_rate:.0%}, but profit factor "
+                        f"{metrics.profit_factor:.2f} (below 1.0): occasional losses "
+                        "exceed the frequent gains. Review risk control and stops "
+                        "(stop de perda)."
                     ),
                     evidence={
                         "win_rate": float(metrics.win_rate),
@@ -238,11 +244,11 @@ def review_backtest(report: BacktestReport) -> ReviewPacket:
         MentorObservation(
             kind=ObservationKind.EXERCISE,
             code="journal_prompt",
-            title="Diário de decisão",
+            title="Decision journal (diário de decisão)",
             detail=(
-                "Escreva a tese de investimento da estratégia, os critérios que "
-                "invalidariam a ideia e o que a estratégia ensina sobre o mercado e "
-                "sobre seu comportamento."
+                "Write the strategy's investment thesis, the criteria that would "
+                "invalidate the idea, and what the strategy teaches about the market "
+                "and about your behavior."
             ),
             evidence={"trades": int(metrics.trades)},
             source_refs=refs,
@@ -397,12 +403,12 @@ def review_strategy_robustness(
             MentorObservation(
                 kind=ObservationKind.RISK,
                 code="parameter_sensitivity",
-                title="Resultado sensível a pequenas mudanças de parâmetros",
+                title="Result sensitive to small parameter changes (sensibilidade a parâmetros)",
                 detail=(
-                    f"Variar os parâmetros em ±25% fez o retorno variar "
-                    f"{sensitivity_range:.2%} entre {variants_tested} variantes testadas "
-                    f"(retorno base {base_return:.2%}). Um resultado que depende "
-                    "fortemente dos parâmetros pode indicar sobreajuste ao histórico."
+                    f"Varying the parameters by ±25% made the return vary "
+                    f"{sensitivity_range:.2%} across {variants_tested} variants tested "
+                    f"(base return {base_return:.2%}). A result that depends strongly "
+                    "on parameters may indicate overfitting (sobreajuste) to history."
                 ),
                 evidence={
                     "sensitivity_range": sensitivity_range,
@@ -418,12 +424,12 @@ def review_strategy_robustness(
             MentorObservation(
                 kind=ObservationKind.RISK,
                 code="oos_divergence",
-                title="Divergência entre amostra interna e externa",
+                title="Divergence between in-sample and out-of-sample (fora da amostra)",
                 detail=(
-                    f"O retorno na amostra interna (primeiros 70%) foi "
-                    f"{in_sample_return:.2%}, mas na amostra externa (últimos 30%) foi "
-                    f"{out_of_sample_return:.2%}. A ideia pode não se sustentar fora "
-                    "do período usado para calibrar os parâmetros."
+                    f"The in-sample return (first 70%) was "
+                    f"{in_sample_return:.2%}, but the out-of-sample return (last 30%) "
+                    f"was {out_of_sample_return:.2%}. The idea may not hold outside "
+                    "the period used to calibrate the parameters."
                 ),
                 evidence={
                     "in_sample_return": in_sample_return,
@@ -437,11 +443,11 @@ def review_strategy_robustness(
         MentorObservation(
             kind=ObservationKind.EXERCISE,
             code="robustness_exercise",
-            title="Exercício de robustez",
+            title="Robustness exercise (exercício de robustez)",
             detail=(
-                "Varie os parâmetros, compare o resultado na amostra externa e "
-                "pergunte-se: o que invalidaria esta ideia? Registre o que mudou o "
-                "resultado e por quê."
+                "Vary the parameters, compare the out-of-sample result, and ask "
+                "yourself: what would invalidate this idea? Record what changed the "
+                "result and why."
             ),
             evidence={"variants_tested": variants_tested},
             source_refs=refs,
@@ -479,11 +485,11 @@ def review_case_study(result: CaseStudyResult) -> ReviewPacket:
                 MentorObservation(
                     kind=ObservationKind.QUESTION,
                     code="underperforms_benchmark",
-                    title="Retorno abaixo do benchmark",
+                    title="Return below benchmark (referência)",
                     detail=(
-                        f"O retorno do estudo ({result.total_return:.2%}) ficou abaixo de "
-                        f"{benchmark.name} ({benchmark.total_return:.2%}) no mesmo "
-                        "período. Pergunte-se se o risco do ativo se justificou."
+                        f"The case-study return ({result.total_return:.2%}) was below "
+                        f"{benchmark.name} ({benchmark.total_return:.2%}) in the same "
+                        "period. Ask yourself whether the asset's risk was justified."
                     ),
                     evidence={
                         "strategy_return": float(result.total_return),
@@ -498,11 +504,11 @@ def review_case_study(result: CaseStudyResult) -> ReviewPacket:
                 MentorObservation(
                     kind=ObservationKind.STRENGTH,
                     code="beats_benchmark",
-                    title="Retorno acima do benchmark",
+                    title="Return above benchmark (referência)",
                     detail=(
-                        f"O retorno do estudo ({result.total_return:.2%}) superou "
-                        f"{benchmark.name} ({benchmark.total_return:.2%}) no período. "
-                        "Verifique se vantagem semelhante se repete em outros períodos."
+                        f"The case-study return ({result.total_return:.2%}) exceeded "
+                        f"{benchmark.name} ({benchmark.total_return:.2%}) in the period. "
+                        "Check whether a similar advantage repeats in other periods."
                     ),
                     evidence={
                         "strategy_return": float(result.total_return),
@@ -518,11 +524,11 @@ def review_case_study(result: CaseStudyResult) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.RISK,
                 code="high_drawdown",
-                title="Drawdown elevado",
+                title="High drawdown (queda máxima)",
                 detail=(
-                    f"O drawdown máximo de {result.max_drawdown:.2%} atingiu ou superou "
-                    f"{MAX_DRAWDOWN_HIGH:.0%}; avalie a queda máxima frente ao seu "
-                    "horizonte e à sua tolerância a risco."
+                    f"The maximum drawdown of {result.max_drawdown:.2%} reached or "
+                    f"exceeded {MAX_DRAWDOWN_HIGH:.0%}; assess the maximum decline "
+                    "against your horizon and risk tolerance."
                 ),
                 evidence={"max_drawdown": float(result.max_drawdown)},
                 source_refs=refs,
@@ -537,11 +543,11 @@ def review_case_study(result: CaseStudyResult) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.STRENGTH,
                 code="income_contributed",
-                title="Proventos contribuíram para o retorno",
+                title="Income (proventos) contributed to the return",
                 detail=(
-                    f"Os dividendos recebidos somaram {dividends_total} na moeda do "
-                    "ativo e fazem parte do retorno total, embora não tenham sido "
-                    "reinvestidos."
+                    f"Dividends (dividendos) received totaled {dividends_total} in the "
+                    "asset currency and are part of the total return, although they "
+                    "were not reinvested."
                 ),
                 evidence={"dividends_total": float(dividends_total)},
                 source_refs=refs,
@@ -554,11 +560,11 @@ def review_case_study(result: CaseStudyResult) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.QUESTION,
                 code="fx_effect",
-                title="Conversões cambiais no período",
+                title="FX conversions in the period",
                 detail=(
-                    f"Foram registradas {fx_conversion_count} conversões cambiais; "
-                    "parte do retorno em moeda de referência pode refletir variação "
-                    "do câmbio, e não apenas o desempenho do ativo."
+                    f"There were {fx_conversion_count} FX conversions; part of the "
+                    "return in the reporting currency may reflect exchange-rate "
+                    "(câmbio) variation, not only the asset's performance."
                 ),
                 evidence={"fx_conversions": int(fx_conversion_count)},
                 source_refs=refs,
@@ -569,11 +575,11 @@ def review_case_study(result: CaseStudyResult) -> ReviewPacket:
         MentorObservation(
             kind=ObservationKind.EXERCISE,
             code="journal_prompt",
-            title="Diário de decisão",
+            title="Decision journal (diário de decisão)",
             detail=(
-                "Escreva a tese do investimento neste ativo, os critérios que "
-                "invalidariam a ideia e o que o estudo de caso ensina sobre retorno, "
-                "risco, proventos e câmbio."
+                "Write the investment thesis for this asset, the criteria that would "
+                "invalidate the idea, and what the case study teaches about return, "
+                "risk, income (proventos) and FX (câmbio)."
             ),
             source_refs=refs,
         )
@@ -624,11 +630,12 @@ def review_paper_portfolio(snapshot: PaperSnapshot) -> ReviewPacket:
                 MentorObservation(
                     kind=ObservationKind.RISK,
                     code="concentration",
-                    title="Concentração elevada em um único ativo",
+                    title="High concentration in a single asset",
                     detail=(
-                        f"A posição representa {weight:.2%} do patrimônio da conta "
-                        f"({snapshot.equity.amount:.2f}), acima de 50%. Avalie se a "
-                        "concentração é intencional e compatível com sua tolerância a risco."
+                        f"The position represents {weight:.2%} of the account equity "
+                        f"({snapshot.equity.amount:.2f}), above 50%. Assess whether the "
+                        "concentration is intentional and compatible with your risk "
+                        "tolerance."
                     ),
                     evidence={"weight": float(weight)},
                     source_refs=refs,
@@ -641,11 +648,11 @@ def review_paper_portfolio(snapshot: PaperSnapshot) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.QUESTION,
                 code="negative_pnl",
-                title="Resultado acumulado negativo",
+                title="Negative accumulated result",
                 detail=(
-                    f"O resultado realizado ({snapshot.realized_pnl.amount:.2f}) somado "
-                    f"ao não realizado ({snapshot.unrealized_pnl.amount:.2f}) é negativo "
-                    f"({total_pnl:.2f}). Revise as teses de entrada e o controle de risco."
+                    f"The realized result ({snapshot.realized_pnl.amount:.2f}) plus "
+                    f"the unrealized result ({snapshot.unrealized_pnl.amount:.2f}) is "
+                    f"negative ({total_pnl:.2f}). Review the entry theses and risk control."
                 ),
                 evidence={
                     "realized_pnl": float(snapshot.realized_pnl.amount),
@@ -661,11 +668,11 @@ def review_paper_portfolio(snapshot: PaperSnapshot) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.QUESTION,
                 code="rejected_orders",
-                title="Ordens rejeitadas na simulação",
+                title="Rejected orders in the simulation",
                 detail=(
-                    f"Foram registradas {rejected_count} ordens rejeitadas. Analise os "
-                    "motivos (saldo, sessão, posição ou risco) para entender se as regras "
-                    "do simulador ou o dimensionamento das ordens precisam de ajuste."
+                    f"There were {rejected_count} rejected orders. Analyze the "
+                    "reasons (cash, session, position or risk) to understand whether "
+                    "the simulator rules or order sizing need adjustment."
                 ),
                 evidence={"rejected_orders": int(rejected_count)},
                 source_refs=refs,
@@ -678,11 +685,11 @@ def review_paper_portfolio(snapshot: PaperSnapshot) -> ReviewPacket:
             MentorObservation(
                 kind=ObservationKind.RISK,
                 code="small_sample",
-                title="Amostra pequena de operações",
+                title="Small sample size (tamanho da amostra)",
                 detail=(
-                    f"A carteira tem {trade_count} operações encerradas, abaixo de 5; "
-                    "os resultados atuais podem refletir poucos eventos e não uma "
-                    "vantagem consistente."
+                    f"The portfolio has {trade_count} closed trades, below 5; "
+                    "current results may reflect a few events rather than a consistent "
+                    "edge."
                 ),
                 evidence={"trades": int(trade_count)},
                 source_refs=refs,
@@ -693,10 +700,10 @@ def review_paper_portfolio(snapshot: PaperSnapshot) -> ReviewPacket:
         MentorObservation(
             kind=ObservationKind.EXERCISE,
             code="journal_prompt",
-            title="Diário de decisão",
+            title="Decision journal (diário de decisão)",
             detail=(
-                "Registre a tese de cada ordem, os motivos das rejeições e o que a "
-                "carteira simulada ensina sobre seu dimensionamento e disciplina."
+                "Record the thesis for each order, the reasons for rejections, and "
+                "what the simulated portfolio teaches about your sizing and discipline."
             ),
             evidence={"trades": int(trade_count)},
             source_refs=refs,

@@ -56,8 +56,8 @@ def price_chart(
         )
     figure.update_layout(
         title=title,
-        xaxis_title="Data (UTC)",
-        yaxis_title="Preço",
+        xaxis_title="Date (UTC)",
+        yaxis_title="Price (Preço)",
         xaxis_rangeslider_visible=False,
         template="plotly_white",
     )
@@ -79,7 +79,7 @@ def equity_chart(
             x=times,
             y=[float(point.equity.amount) for point in equity_curve],
             mode="lines",
-            name="Patrimônio",
+            name="Equity (Patrimônio)",
         )
     )
     if benchmark is not None:
@@ -88,13 +88,13 @@ def equity_chart(
                 x=_series_x(benchmark, times),
                 y=[float(value) for value in benchmark.tolist()],
                 mode="lines",
-                name="Benchmark",
+                name="Benchmark (Referência)",
             )
         )
     figure.update_layout(
-        title="Curva de patrimônio",
-        xaxis_title="Data (UTC)",
-        yaxis_title="Patrimônio",
+        title="Equity curve (Curva de patrimônio)",
+        xaxis_title="Date (UTC)",
+        yaxis_title="Equity (Patrimônio)",
         template="plotly_white",
     )
     return figure

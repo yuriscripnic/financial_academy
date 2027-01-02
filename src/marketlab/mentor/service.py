@@ -4,7 +4,8 @@ The service never computes market numbers. It formats deterministic review
 packets and bounded context, calls the optional :class:`MentorLLM` port, checks
 LLM output against the supplied context with :func:`find_ungrounded_numbers`,
 persists every review (and chat turn) with provenance flags and returns a
-:class:`MentorReply`. Without an LLM it produces deterministic pt-BR text.
+:class:`MentorReply`. Without an LLM it produces deterministic English text
+preserving important Brazilian Portuguese terms in parentheses.
 """
 
 from __future__ import annotations
@@ -37,12 +38,15 @@ _KIND_ORDER: tuple[ObservationKind, ...] = (
     ObservationKind.EXERCISE,
 )
 _KIND_LABELS: dict[ObservationKind, str] = {
-    ObservationKind.STRENGTH: "Força",
-    ObservationKind.RISK: "Risco",
-    ObservationKind.QUESTION: "Pergunta",
-    ObservationKind.EXERCISE: "Exercício",
+    ObservationKind.STRENGTH: "Strength",
+    ObservationKind.RISK: "Risk",
+    ObservationKind.QUESTION: "Question",
+    ObservationKind.EXERCISE: "Exercise",
 }
-_DISCLAIMER = "Este conteúdo é educacional e não é recomendação de investimento."
+_DISCLAIMER = (
+    "This content is educational and is not investment advice "
+    "(não é recomendação de investimento)."
+)
 
 
 def _observation_line(observation: MentorObservation) -> str:
@@ -51,33 +55,33 @@ def _observation_line(observation: MentorObservation) -> str:
             f"{key}={format_value(value)}"
             for key, value in sorted(observation.evidence.items())
         )
-        or "nenhuma"
+        or "none"
     )
-    refs = ", ".join(observation.source_refs) or "nenhuma"
+    refs = ", ".join(observation.source_refs) or "none"
     return (
         f"- {observation.title}: {observation.detail} "
-        f"(evidências: {evidence}; refs: {refs})"
+        f"(evidence: {evidence}; refs: {refs})"
     )
 
 
 def deterministic_review_text(packet: ReviewPacket) -> str:
-    """Build a pt-BR deterministic review using only values from ``packet``."""
+    """Build a deterministic English review using only values from ``packet``."""
     lines: list[str] = [
-        "Revisão determinística: o mentor com LLM está desativado "
-        "(nenhum LLM configurado); este texto foi montado por regras a partir "
-        "do pacote de análise, sem gerar novos números.",
-        f"Pacote: {packet.subject} ({packet.subject_id})",
+        "Deterministic review: the LLM mentor is disabled "
+        "(no LLM configured); this text was assembled by rules from "
+        "the analysis packet, without generating new numbers.",
+        f"Packet: {packet.subject} ({packet.subject_id})",
         "",
-        "Fatos:",
+        "Facts:",
     ]
     if packet.facts:
         lines.extend(
             f"- {key}: {format_value(value)}" for key, value in packet.facts.items()
         )
     else:
-        lines.append("- (nenhum fato informado)")
+        lines.append("- (no facts provided)")
 
-    lines.extend(["", "Observações:"])
+    lines.extend(["", "Observations:"])
     any_observation = False
     for kind in _KIND_ORDER:
         group = [obs for obs in packet.observations if obs.kind is kind]
@@ -87,13 +91,13 @@ def deterministic_review_text(packet: ReviewPacket) -> str:
         lines.append(f"{_KIND_LABELS[kind]}:")
         lines.extend(_observation_line(obs) for obs in group)
     if not any_observation:
-        lines.append("- (nenhuma observação)")
+        lines.append("- (no observations provided)")
 
-    lines.extend(["", "Limitações:"])
+    lines.extend(["", "Limitations:"])
     if packet.limitations:
         lines.extend(f"- {limitation}" for limitation in packet.limitations)
     else:
-        lines.append("- (nenhuma limitação informada)")
+        lines.append("- (no limitations provided)")
 
     lines.extend(["", _DISCLAIMER])
     return "\n".join(lines)
@@ -101,15 +105,16 @@ def deterministic_review_text(packet: ReviewPacket) -> str:
 
 def _deterministic_chat_text(packet: ReviewPacket | None) -> str:
     parts: list[str] = [
-        "Resposta determinística do mentor: o mentor com LLM não está configurado "
-        "(LLM desativado); esta resposta foi montada por regras, sem LLM.",
+        "Deterministic mentor reply: the LLM mentor is not configured "
+        "(LLM disabled); this reply was assembled by rules, without an LLM.",
     ]
     if packet is not None:
         parts.append(deterministic_review_text(packet))
     else:
         parts.append(
-            "Nenhum pacote de análise foi fornecido para esta pergunta. "
-            "Consulte o material didático e registre seus objetivos no diário de estudos."
+            "No analysis packet was provided for this question. "
+            "See the learning material and record your goals in the study journal "
+            "(diário de estudos)."
         )
     parts.append(_DISCLAIMER)
     return "\n\n".join(parts)
@@ -119,7 +124,7 @@ def _grounding_warnings(text: str, context: str) -> list[str]:
     ungrounded = find_ungrounded_numbers(text, context)
     if not ungrounded:
         return []
-    return [f"Números não encontrados no contexto: {', '.join(ungrounded)}"]
+    return [f"Numbers not found in context: {', '.join(ungrounded)}"]
 
 
 class MentorService:
@@ -181,7 +186,7 @@ class MentorService:
                 ChatMessage(
                     role="user",
                     content=(
-                        "Revise o pacote de análise abaixo e ofereça feedback educativo."
+                        "Review the analysis packet below and provide educational feedback."
                         f"\n\n{context}"
                     ),
                 )
@@ -233,7 +238,7 @@ class MentorService:
             prior = self.history(limit=10)
             new_message = ChatMessage(
                 role="user",
-                content=f"Contexto:\n{context}\n\nPergunta do usuário: {question}",
+                content=f"Context:\n{context}\n\nUser question: {question}",
             )
             text = self._llm.complete(SYSTEM_PROMPT, [*prior, new_message])
             used_llm = True

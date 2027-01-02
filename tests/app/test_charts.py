@@ -60,8 +60,8 @@ def test_price_chart_candlestick_values_and_datetime_overlay_index():
     assert list(candlestick.low) == [9.0, 9.0]
     assert list(candlestick.close) == [10.5, 11.0]
     assert fig.layout.title.text == "B3:X"
-    assert fig.layout.xaxis.title.text == "Data (UTC)"
-    assert fig.layout.yaxis.title.text == "Preço"
+    assert fig.layout.xaxis.title.text == "Date (UTC)"
+    assert fig.layout.yaxis.title.text == "Price (Preço)"
 
     overlay_trace = fig.data[1]
     assert type(overlay_trace).__name__ == "Scatter"
@@ -101,20 +101,20 @@ def test_equity_chart_plots_equity_and_benchmark():
     assert len(fig.data) == 2
     equity_trace, benchmark_trace = fig.data
     assert type(equity_trace).__name__ == "Scatter"
-    assert equity_trace.name == "Patrimônio"
+    assert equity_trace.name == "Equity (Patrimônio)"
     assert list(equity_trace.y) == [110.0, 120.0]
     assert list(equity_trace.x) == [_T1, _T2]
-    assert benchmark_trace.name == "Benchmark"
+    assert benchmark_trace.name == "Benchmark (Referência)"
     assert list(benchmark_trace.y) == [100.0, 105.0]
     assert list(benchmark_trace.x) == [_T1, _T2]
-    assert fig.layout.yaxis.title.text == "Patrimônio"
-    assert fig.layout.xaxis.title.text == "Data (UTC)"
+    assert fig.layout.yaxis.title.text == "Equity (Patrimônio)"
+    assert fig.layout.xaxis.title.text == "Date (UTC)"
 
 
 def test_equity_chart_without_benchmark_and_empty_curve():
     fig = equity_chart([_point()])
     assert len(fig.data) == 1
-    assert fig.data[0].name == "Patrimônio"
+    assert fig.data[0].name == "Equity (Patrimônio)"
     empty = equity_chart([], pd.Series([1.0]))
     assert isinstance(empty, Figure)
     assert len(empty.data) == 0

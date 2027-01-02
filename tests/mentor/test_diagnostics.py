@@ -290,13 +290,14 @@ def test_backtest_packet_structure_and_limitations():
 def test_common_limitations_cover_required_topics():
     joined = " ".join(COMMON_LIMITATIONS).lower()
     assert len(COMMON_LIMITATIONS) >= 6
-    assert "provedor" in joined
-    assert "histórico" in joined
-    assert "dividendos" in joined
-    assert "impostos" in joined
-    assert "sobrevivência" in joined
-    assert "desempenho passado" in joined
-    assert "educacional" in joined or "educativo" in joined
+    assert "provider" in joined
+    assert "historical" in joined
+    assert "dividend (dividendos)" in joined
+    assert "split (desdobramentos)" in joined
+    assert "taxes (impostos)" in joined
+    assert "survivorship bias (viés de sobrevivência)" in joined
+    assert "past performance" in joined
+    assert "educational" in joined
 
 
 def test_robustness_skips_invalid_variants(monkeypatch):
@@ -448,7 +449,7 @@ def test_case_study_beats_benchmark_income_and_facts():
         assert obs.title.strip()
         assert obs.detail.strip()
     assert packet.limitations == list(COMMON_LIMITATIONS) + [
-        "Impostos não modelados; dividendos não reinvestidos."
+        "Taxes (impostos) not modeled; dividends (dividendos) not reinvested."
     ]
     assert packet.facts == {
         "instrument_id": "B3:Y",

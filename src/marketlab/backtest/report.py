@@ -19,7 +19,8 @@ Conventions:
   first/last benchmark value yields a ``0.0`` return and unchanged final value.
 * Empty equity curves are handled defensively with zeroed metrics and ``None``
   ratios (the engine itself rejects empty data).
-* Methodology notes are always non-empty and written in Brazilian Portuguese.
+* Methodology notes are always non-empty and written in English, preserving
+  important Brazilian Portuguese terms in parentheses.
 """
 
 from __future__ import annotations
@@ -113,46 +114,49 @@ def _methodology_notes(
     model = result.cost_model
     notes = [
         (
-            "Execução: decisões tomadas no fechamento da barra são executadas na abertura "
-            "da barra seguinte (next-bar-open), sem look-ahead; a decisão da última barra "
-            "é descartada."
+            "Execution: decisions made at the bar close are executed at the next "
+            "bar's open (next-bar-open), without look-ahead; the last bar's decision "
+            "is discarded."
         ),
         (
-            "Stops intrabar: stop-loss e take-profit são avaliados contra a barra, com "
-            "stop-wins-on-tie (o stop vence quando ambos disparam na mesma barra) e "
-            "gap-at-open (gaps executam no preço de abertura)."
+            "Intrabar stops (stops): stop-loss (stop de perda) and take-profit "
+            "(alvo de lucro) are evaluated against the bar, with stop-wins-on-tie "
+            "(the stop wins when both trigger on the same bar) and gap-at-open "
+            "(gaps execute at the opening price)."
         ),
         (
-            f"Modelo de custos: id={model.model_id!r}, fonte={model.source!r}, "
-            f"data de vigência={model.effective_date.isoformat()}; comissão, taxas de "
-            "exchange e slippage são explícitos no modelo."
+            f"Cost model: id={model.model_id!r}, source={model.source!r}, "
+            f"effective date={model.effective_date.isoformat()}; commission "
+            "(corretagem), exchange fees (emolumentos) and slippage are explicit in "
+            "the model."
         ),
         (
-            "Proventos e preços: dividendos são creditados em caixa, splits ajustam "
-            "quantidade e preço médio, e os preços de execução são RAW (não ajustados)."
+            "Income and prices: dividends (dividendos) are credited to cash, splits "
+            "(desdobramentos) adjust quantity and average price, and execution prices "
+            "are RAW (unadjusted)."
         ),
     ]
     if result.cost_is_default:
         notes.append(
-            "Atenção: modelo de custos default (fallback) foi usado; substitua por "
-            "custos verificados da corretora/venue antes de tirar conclusões."
+            "Warning: the default (fallback) cost model was used; replace it with "
+            "verified broker/venue costs before drawing conclusions."
         )
     else:
         notes.append(
-            "Modelo de custos específico do instrumento (não é um modelo padrão de "
-            "contingência)."
+            "Instrument-specific cost model (not a generic contingency model)."
         )
     if corporate_actions_unavailable:
         notes.append(
-            "Proventos e desdobramentos indisponíveis no provedor: o resultado é "
-            "retorno apenas de preço (price-return only); dividendos e splits podem "
-            "estar ausentes do cálculo."
+            "Corporate actions (proventos e desdobramentos) unavailable from the "
+            "provider: the result is price-return only (retorno apenas de preço); "
+            "dividends (dividendos) and splits (desdobramentos) may be missing from "
+            "the calculation."
         )
     notes.append(
-        "Limitações: impostos e tributos não são modelados; há viés de sobrevivência "
-        "porque o universo usa instrumentos listados atualmente; métricas de retorno e "
-        "risco em ponto flutuante são aproximadas; desempenho passado não garante "
-        "resultados futuros."
+        "Limitations: taxes (impostos) and levies are not modeled; there is "
+        "survivorship bias (viés de sobrevivência) because the universe uses "
+        "currently listed instruments; floating-point return and risk metrics are "
+        "approximate; past performance does not guarantee future results."
     )
     return notes
 

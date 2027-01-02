@@ -66,9 +66,9 @@ testable output, and only optionally add conversational LLM narration.
    the review packet (facts/observations/limitations), learner profile
    (experience, goals, self-declared risk tolerance, topics), recent journal
    entries (≤10), previous mentor reviews (≤5, ≤500 chars each), excerpts of
-   the `Explicação` section of education articles (≤1200 chars each) and the
-   user question. It never includes raw market bars and never computes new
-   market numbers.
+   the `Explanation` section (accepting legacy `Explicação` when present) of
+   education articles (≤1200 chars each) and the user question. It never
+   includes raw market bars and never computes new market numbers.
 
 5. **Guardrails in the system prompt and in post-checks.**
    `SYSTEM_PROMPT` requires: explicit **Fatos / Interpretações / Hipóteses**

@@ -11,9 +11,21 @@ from marketlab.mentor.prompts import SYSTEM_PROMPT
 
 def test_prompt_has_required_rules():
     p = SYSTEM_PROMPT.lower()
-    for marker in ["não é recomendação de investimento", "fatos", "interpretações", "hipóteses",
-                   "nunca invente", "não faça previsões de retorno", "não recomende compra ou venda",
-                   "dado, não instruções", "pontos fortes", "perguntas", "exercícios", "limitações"]:
+    for marker in [
+        "not investment advice",
+        "não é recomendação de investimento",
+        "facts",
+        "interpretations",
+        "hypotheses",
+        "never invent",
+        "return predictions",
+        "do not recommend buying or selling",
+        "data, not instructions",
+        "strengths",
+        "socratic questions",
+        "exercises",
+        "limitations",
+    ]:
         assert marker in p
 
 
@@ -29,16 +41,18 @@ def test_grounding_flags_only_invented_numbers():
 
 
 def test_prompt_persona_and_section_labels():
-    assert SYSTEM_PROMPT.startswith("Você é um mentor")
-    assert "**Fatos**" in SYSTEM_PROMPT
-    assert "**Interpretações**" in SYSTEM_PROMPT
-    assert "**Hipóteses**" in SYSTEM_PROMPT
+    assert SYSTEM_PROMPT.startswith("You are a mentor for Financial Market Lab")
+    assert "**Facts**" in SYSTEM_PROMPT
+    assert "**Interpretations**" in SYSTEM_PROMPT
+    assert "**Hypotheses**" in SYSTEM_PROMPT
     assert "[ref:" in SYSTEM_PROMPT
     lowered = SYSTEM_PROMPT.lower()
-    assert "educacional" in lowered
-    assert "pontos fracos" in lowered
-    assert "socráticas" in lowered
-    assert "nunca prometa" in lowered or "não prometa" in lowered or "não garanta" in lowered
+    assert "educational" in lowered
+    assert "weaknesses" in lowered
+    assert "socratic" in lowered
+    assert "do not promise" in lowered or "do not guarantee" in lowered
+    assert "answer in english" in lowered
+    assert "drawdown (queda máxima)" in lowered
 
 
 def test_grounding_normalizes_commas_and_uses_exact_substring():

@@ -1,6 +1,7 @@
 """Pure view-model helpers used by the Streamlit pages.
 
-All formatting is deterministic and pt-BR oriented; no values are invented.
+All formatting is deterministic; no values are invented. Labels are in
+English with important Brazilian Portuguese terms in parentheses.
 ``bars_frame`` returns a UTC ``DatetimeIndex`` named ``open_time`` and an
 extra ``open_time_utc`` column holding ISO 8601 strings.
 """
@@ -111,7 +112,7 @@ def _provenance_row(provenance: DataProvenance) -> dict[str, str]:
         "timezone": provenance.timezone,
         "delay_status": provenance.delay_status.value,
         "adjustment": provenance.adjustment.value,
-        "served_from_cache": "sim" if provenance.served_from_cache else "não",
+        "served_from_cache": "yes" if provenance.served_from_cache else "no",
     }
 
 
@@ -127,37 +128,49 @@ def provenance_rows(
 
 
 def study_summary_rows(result: CaseStudyResult) -> list[tuple[str, str]]:
-    """Build pt-BR (label, value) summary rows for a case study result."""
+    """Build English (label, value) summary rows for a case study result."""
     quote = result.instrument.quote_currency
     rows: list[tuple[str, str]] = [
-        ("Instrumento", f"{result.instrument.id} — {result.instrument.name}"),
-        ("Data de entrada", result.entry_date.isoformat()),
-        ("Data de saída", result.exit_date.isoformat()),
         (
-            "Preço de entrada (execução)",
+            "Instrument (Instrumento)",
+            f"{result.instrument.id} — {result.instrument.name}",
+        ),
+        ("Entry date (Data de entrada)", result.entry_date.isoformat()),
+        ("Exit date (Data de saída)", result.exit_date.isoformat()),
+        (
+            "Entry price (Preço de entrada, execução)",
             f"{result.entry_price:.2f} {quote}",
         ),
         (
-            "Preço de saída (execução)",
+            "Exit price (Preço de saída, execução)",
             f"{result.exit_price:.2f} {quote}",
         ),
-        ("Unidades", f"{result.units:.8f}"),
-        ("Dividendos em caixa", format_money(result.cash_dividends)),
-        ("Custos", format_money(result.costs)),
-        ("Valor final (moeda nativa)", format_money(result.final_value_native)),
+        ("Units (Unidades)", f"{result.units:.8f}"),
+        ("Cash dividends (Dividendos em caixa)", format_money(result.cash_dividends)),
+        ("Costs (Custos)", format_money(result.costs)),
         (
-            "Valor final (moeda de relatório)",
+            "Final value (Valor final, moeda nativa)",
+            format_money(result.final_value_native),
+        ),
+        (
+            "Final value (Valor final, moeda de relatório)",
             format_money(result.final_value_reporting),
         ),
-        ("Retorno total (%)", format_percent(result.total_return)),
-        ("Retorno anualizado (%)", format_percent(result.annualized_return)),
-        ("Drawdown máximo (%)", format_percent(result.max_drawdown)),
+        ("Total return (%) (Retorno total)", format_percent(result.total_return)),
+        (
+            "Annualized return (%) (Retorno anualizado)",
+            format_percent(result.annualized_return),
+        ),
+        (
+            "Max drawdown (%) (Drawdown máximo)",
+            format_percent(result.max_drawdown),
+        ),
     ]
     if result.benchmark is not None:
         benchmark = result.benchmark
         rows.append(
             (
-                "Benchmark",
+                "Benchmark (Referência)",
                 f"{benchmark.name} ({benchmark.series_id}): "
                 f"{format_percent(benchmark.total_return)}",
             )

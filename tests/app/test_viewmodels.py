@@ -136,14 +136,14 @@ def test_provenance_rows_formats_each_provenance():
     assert rows[0]["timezone"] == "America/Sao_Paulo"
     assert rows[0]["delay_status"] == "end_of_day"
     assert rows[0]["adjustment"] == "raw"
-    assert rows[0]["served_from_cache"] == "não"
-    assert rows[1]["served_from_cache"] == "sim"
+    assert rows[0]["served_from_cache"] == "no"
+    assert rows[1]["served_from_cache"] == "yes"
 
 
 def test_provenance_rows_also_accepts_raw_provenance():
     rows = provenance_rows([_prov()])
     assert rows[0]["provider"] == "yahoo"
-    assert rows[0]["served_from_cache"] == "não"
+    assert rows[0]["served_from_cache"] == "no"
 
 
 def test_provenance_rows_empty():
@@ -238,20 +238,20 @@ def test_study_summary_rows_include_expected_fields():
         "drawdown",
     ):
         assert expected in joined
-    assert "B3:PETR4" in values["Instrumento"]
-    assert values["Data de entrada"] == "2024-01-02"
-    assert values["Data de saída"] == "2024-12-30"
-    assert values["Preço de entrada (execução)"] == "10.00 BRL"
-    assert values["Preço de saída (execução)"] == "12.00 BRL"
-    assert values["Unidades"] == "99.50000000"
-    assert values["Dividendos em caixa"] == "5.25 BRL"
-    assert values["Custos"] == "1.50 BRL"
-    assert values["Valor final (moeda nativa)"] == "1200.00 BRL"
-    assert values["Valor final (moeda de relatório)"] == "1200.00 BRL"
-    assert values["Retorno total (%)"] == "20.00%"
-    assert values["Retorno anualizado (%)"] == "20.00%"
-    assert values["Drawdown máximo (%)"] == "-10.00%"
-    assert not any(label == "Benchmark" for label in labels)
+    assert "B3:PETR4" in values["Instrument (Instrumento)"]
+    assert values["Entry date (Data de entrada)"] == "2024-01-02"
+    assert values["Exit date (Data de saída)"] == "2024-12-30"
+    assert values["Entry price (Preço de entrada, execução)"] == "10.00 BRL"
+    assert values["Exit price (Preço de saída, execução)"] == "12.00 BRL"
+    assert values["Units (Unidades)"] == "99.50000000"
+    assert values["Cash dividends (Dividendos em caixa)"] == "5.25 BRL"
+    assert values["Costs (Custos)"] == "1.50 BRL"
+    assert values["Final value (Valor final, moeda nativa)"] == "1200.00 BRL"
+    assert values["Final value (Valor final, moeda de relatório)"] == "1200.00 BRL"
+    assert values["Total return (%) (Retorno total)"] == "20.00%"
+    assert values["Annualized return (%) (Retorno anualizado)"] == "20.00%"
+    assert values["Max drawdown (%) (Drawdown máximo)"] == "-10.00%"
+    assert not any(label == "Benchmark (Referência)" for label in labels)
 
 
 def test_study_summary_rows_benchmark_and_missing_annualized():
@@ -265,10 +265,10 @@ def test_study_summary_rows_benchmark_and_missing_annualized():
     )
     rows = study_summary_rows(_case_study_result(benchmark=benchmark, annualized=None))
     values = dict(rows)
-    assert "CDI diário" in values["Benchmark"]
-    assert "10.50%" in values["Benchmark"]
-    assert "12" in values["Benchmark"]
-    assert values["Retorno anualizado (%)"] == "n/d"
+    assert "CDI diário" in values["Benchmark (Referência)"]
+    assert "10.50%" in values["Benchmark (Referência)"]
+    assert "12" in values["Benchmark (Referência)"]
+    assert values["Annualized return (%) (Retorno anualizado)"] == "n/d"
 
 
 def test_date_range_to_utc_window_asia_hong_kong():

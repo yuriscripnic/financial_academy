@@ -1,122 +1,130 @@
 ---
-title: Média Móvel Simples (SMA)
+title: "Simple Moving Average — SMA (Média Móvel Simples)"
 category: technical-analysis
 ---
 
-## Explicação
+## Explanation
 
-A Média Móvel Simples (SMA, do inglês *Simple Moving Average*) calcula a média
-aritmética dos `N` últimos preços de fechamento. Ela suaviza o ruído de curto
-prazo e ajuda a visualizar a direção predominante do preço.
+The Simple Moving Average (SMA — Média Móvel Simples) calculates the
+arithmetic mean of the last `N` closing prices. It smooths short-term noise
+and helps visualize the prevailing price direction.
 
-A fórmula, com `P` representando o preço de fechamento e `N` o parâmetro
-`period` (número de barras), é:
+The formula, with $P$ representing the closing price and $N$ the `period`
+parameter (number of bars), is:
 
-```
-SMA_t = (1/N) × (P_t + P_{t-1} + ... + P_{t-N+1})
-```
+$$
+\text{SMA}_t = \frac{1}{N} \sum_{k=0}^{N-1} P_{t-k}
+$$
 
-Propriedades práticas:
+Practical properties:
 
-- **Warm-up:** a média só existe quando há `N` observações. As `N-1` primeiras
-  barras ficam vazias (`NaN`). Com `N = 3`, o primeiro valor válido está na
-  terceira barra (índice 2, começando em zero).
-- **Unidade:** o resultado tem a mesma unidade do preço (por exemplo, BRL).
-- **Peso igual:** todas as barras da janela têm o mesmo peso; um preço antigo
-  só deixa de contar quando sai da janela.
-- **Efeito de borda:** a entrada e a saída de uma barra podem mudar o valor da
-  média mesmo que o preço atual não mude.
-- **Atraso:** por ser uma média de preços passados, a SMA reage com atraso a
-  reversões e rompimentos.
+- **Warm-up:** the average only exists once there are `N` observations. The
+  first `N-1` bars stay empty (`NaN`). With `N = 3`, the first valid value is
+  on the third bar (index 2, starting from zero).
+- **Unit:** the result has the same unit as the price (for example, BRL).
+- **Equal weight:** all bars in the window have the same weight; an old price
+  only stops counting when it leaves the window.
+- **Edge effect:** a bar entering or leaving the window can change the average
+  even if the current price does not change.
+- **Lag:** because it is an average of past prices, the SMA reacts late to
+  reversals and breakouts.
 
-No projeto, a função `sma(close, period)` em `src/marketlab/analysis/indicators.py`
-usa uma janela rolante de exatamente `period` barras (`min_periods=period`),
-preserva o índice da série e retorna uma aproximação em ponto flutuante. Ela é
-documentada no registro `INDICATORS["sma"]`.
+In the project, the function `sma(close, period)` in
+`src/marketlab/analysis/indicators.py` uses a rolling window of exactly
+`period` bars (`min_periods=period`), preserves the series index and returns a
+floating-point approximation. It is documented in the registry
+`INDICATORS["sma"]`.
 
-### Leitura em tendência e em lateralidade
+### Reading in trends and in sideways markets
 
-Em uma **tendência** de alta, os preços costumam ficar acima de uma SMA que
-sobe; em tendência de baixa, ficam abaixo de uma SMA que desce. Em
-**lateralidade**, o preço cruza a média com frequência e a SMA não indica
-direção: isso gera sinais falsos (whipsaw). A SMA é um indicador atrasado e
-não constitui, isoladamente, sinal de compra ou de venda.
+In an **uptrend**, prices usually stay above an SMA that rises; in a
+downtrend, they stay below an SMA that falls. In **sideways markets**
+(lateralidade), the price crosses the average frequently and the SMA does not
+indicate direction: this generates false signals (whipsaw). The SMA is a lagging
+indicator and does not, by itself, constitute a buy or sell signal.
 
-## Exemplo
+## Example
 
-Considere os fechamentos `10`, `11`, `12`, `11`, `13` e `period = 3`.
+Consider the closing prices `10`, `11`, `12`, `11`, `13` and `period = 3`.
 
-| Índice | Fechamento | Janela de 3 barras | SMA |
+| Index | Close | 3-bar window | SMA |
 |---:|---:|---|---:|
-| 0 | 10 | — (faltam barras) | NaN |
-| 1 | 11 | — (faltam barras) | NaN |
-| 2 | 12 | 10, 11, 12 | (10 + 11 + 12) / 3 = **11,00** |
-| 3 | 11 | 11, 12, 11 | (11 + 12 + 11) / 3 = 34 / 3 = **11,3333** |
-| 4 | 13 | 12, 11, 13 | (12 + 11 + 13) / 3 = 36 / 3 = **12,00** |
+| 0 | 10 | — (not enough bars) | NaN |
+| 1 | 11 | — (not enough bars) | NaN |
+| 2 | 12 | 10, 11, 12 | $(10 + 11 + 12) / 3 = \mathbf{11.00}$ |
+| 3 | 11 | 11, 12, 11 | $(11 + 12 + 11) / 3 = 34 / 3 = \mathbf{11.3333}$ |
+| 4 | 13 | 12, 11, 13 | $(12 + 11 + 13) / 3 = 36 / 3 = \mathbf{12.00}$ |
 
-Passo a passo do índice 3: a janela descarta o fechamento 10 do índice 0 e
-inclui o fechamento 11 do índice 3, resultando em `34 / 3 = 11,333333...`.
-No índice 4, a janela passa a ser `12, 11, 13`, com média `12,00`. Observe o
-atraso: o preço subiu de 11 para 13, mas a SMA ainda está em 12.
+Step by step for index 3: the window drops the close of 10 at index 0 and
+includes the close of 11 at index 3, resulting in `34 / 3 = 11.333333...`. At
+index 4, the window becomes `12, 11, 13`, with an average of `12.00`. Note the
+lag: the price rose from 11 to 13, but the SMA is still at 12.
 
-## Erros comuns
+The chart below uses illustrative, hypothetical data — not real market data:
+eight closes `[10, 11, 12, 11, 13, 14, 13, 15]` with an SMA(3) overlay.
 
-- **Usar a SMA antes do warm-up.** Com `period = 3`, os índices 0 e 1 são
-  `NaN`; preencher esses valores com zero ou com o primeiro preço cria
-  sinais artificiais. O correto é aguardar `N` barras.
-- **Tratar a média como previsão.** A SMA resume o passado; ela não projeta o
-  preço futuro.
-- **Ignorar lateralidade.** Em mercados sem tendência, cruzamentos frequentes
-  da média geram whipsaw e custos de transação.
-- **Esquecer o efeito de borda.** A saída de um preço alto (ou baixo) da
-  janela pode derrubar (ou elevar) a média sem qualquer movimento novo do
-  preço.
-- **Escolher o período olhando o resultado passado.** Períodos diferentes
-  produzem curvas diferentes; ajustar `N` ao histórico é uma forma de
-  sobreajuste (overfitting).
-- **Misturar séries desalinhadas.** Preço e média precisam compartilhar o
-  mesmo índice, timeframe e tratamento de proventos/desdobramentos.
-- **Ignorar arredondamento.** O cálculo é aproximação em ponto flutuante e os
-  valores exibidos podem ter diferenças mínimas na última casa decimal.
+```marketlab-chart
+sma_example
+```
 
-## Exercícios
+## Common mistakes
 
-1. Calcule a SMA(3) para os fechamentos `4, 6, 5, 7, 8`.
-   **Resposta:** índice 0 = NaN; índice 1 = NaN; índice 2 = (4 + 6 + 5) / 3 =
-   5,00; índice 3 = (6 + 5 + 7) / 3 = 6,00; índice 4 = (5 + 7 + 8) / 3 =
-   20 / 3 ≈ 6,6667.
+- **Using the SMA before warm-up.** With `period = 3`, indices 0 and 1 are
+  `NaN`; filling those values with zero or with the first price creates
+  artificial signals. The correct approach is to wait for `N` bars.
+- **Treating the average as a forecast.** The SMA summarizes the past; it does
+  not project the future price.
+- **Ignoring sideways markets.** In trendless markets, frequent crossings of
+  the average generate whipsaw and transaction costs.
+- **Forgetting the edge effect.** A high (or low) price leaving the window can
+  pull the average down (or up) with no new price movement.
+- **Choosing the period by looking at past results.** Different periods
+  produce different curves; tuning `N` to history is a form of overfitting
+  (sobreajuste).
+- **Mixing misaligned series.** Price and average must share the same index,
+  timeframe and treatment of payouts/splits (proventos/desdobramentos).
+- **Ignoring rounding.** The calculation is a floating-point approximation and
+  displayed values may differ slightly in the last decimal place.
 
-2. Por que `sma(close, 10)` devolve uma série toda `NaN` quando `close` tem
-   apenas 6 barras?
-   **Resposta:** porque a janela exige 10 barras (`min_periods=10`); o primeiro
-   valor válido só aparece na 10ª barra. Com 6 barras, nenhuma janela completa
-   existe.
+## Exercises
 
-3. Para a série `10, 11, 12, 11, 20` com `period = 3`, calcule a SMA nos
-   índices 3 e 4 e explique o efeito de borda.
-   **Resposta:** índice 3 = (11 + 12 + 11) / 3 = 11,3333; índice 4 =
-   (12 + 11 + 20) / 3 = 43 / 3 = 14,3333. O salto de 11,3333 para 14,3333
-   decorre da entrada de 20 e da saída de 11 da janela (11, 12, 11 → 12, 11, 20).
+1. Calculate SMA(3) for the closes `4, 6, 5, 7, 8`.
+   **Answer:** index 0 = NaN; index 1 = NaN; index 2 = $(4 + 6 + 5) / 3 =
+   5.00$; index 3 = $(6 + 5 + 7) / 3 = 6.00$; index 4 = $(5 + 7 + 8) / 3 =
+   20 / 3 \approx 6.6667$.
 
-4. Um preço fecha em 100, 101, 102, 101, 100 e depois permanece em 100 por
-   muitas barras com `period = 3`. Descreva o que acontece com a SMA e por que
-   isso ilustra o atraso do indicador.
-   **Resposta:** a SMA sobe até refletir os 102 e depois desce gradualmente até
-   100 conforme as barras altas saem da janela; ela reage depois do preço, não
-   antecipadamente.
+2. Why does `sma(close, 10)` return an all-`NaN` series when `close` has only
+   6 bars?
+   **Answer:** because the window requires 10 bars (`min_periods=10`); the
+   first valid value only appears at the 10th bar. With 6 bars, no complete
+   window exists.
 
-5. Em que situação uma SMA curta e uma SMA longa produzem muitos sinais
-   falsos? Explique o termo whipsaw.
-   **Resposta:** em mercados laterais, quando o preço oscila em torno das
-   médias e provoca cruzamentos repetidos. Whipsaw é a sequência de entradas e
-   saídas rápidas com pequeno ganho ou prejuízo, geralmente acentuada por
-   custos e slippage.
+3. For the series `10, 11, 12, 11, 20` with `period = 3`, calculate the SMA at
+   indices 3 and 4 and explain the edge effect.
+   **Answer:** index 3 = $(11 + 12 + 11) / 3 = 11.3333$; index 4 =
+   $(12 + 11 + 20) / 3 = 43 / 3 = 14.3333$. The jump from 11.3333 to 14.3333
+   comes from the entry of 20 and the exit of 11 from the window
+   (11, 12, 11 → 12, 11, 20).
 
-## Fontes
+4. A price closes at 100, 101, 102, 101, 100 and then stays at 100 for many
+   bars with `period = 3`. Describe what happens to the SMA and why this
+   illustrates the indicator's lag.
+   **Answer:** the SMA rises to reflect the 102 and then gradually falls back
+   to 100 as the high bars leave the window; it reacts after the price, not in
+   advance.
 
-- Documentação interna do indicador: `src/marketlab/analysis/indicators.py` e
+5. In what situation do a short SMA and a long SMA produce many false signals?
+   Explain the term whipsaw.
+   **Answer:** in sideways markets, when the price oscillates around the
+   averages and causes repeated crossings. Whipsaw is the sequence of quick
+   entries and exits with small gains or losses, usually worsened by costs and
+   slippage.
+
+## Sources
+
+- Internal indicator documentation: `src/marketlab/analysis/indicators.py` and
   `src/marketlab/analysis/registry.py` (`INDICATORS["sma"]`).
 - Murphy, J. J. (1999). *Technical Analysis of the Financial Markets*. New York
   Institute of Finance.
 
-*Este conteúdo é educacional e não constitui recomendação de investimento. Rentabilidade passada não garante resultados futuros.*
+*This content is educational and is not investment advice (não constitui recomendação de investimento). Past performance does not guarantee future results.*

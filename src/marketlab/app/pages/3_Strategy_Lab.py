@@ -1,6 +1,6 @@
 """Strategy Lab page: configure and run deterministic single-asset backtests.
 
-Network calls only happen inside the "Executar backtest" button handler. If the
+Network calls only happen inside the "Run backtest" button handler. If the
 optional CDI benchmark cannot be retrieved, the page shows a warning and runs
 the backtest without a benchmark. If the instrument or bars cannot be
 retrieved, the run is aborted with an error and no data is fabricated. If
@@ -53,28 +53,32 @@ from marketlab.ports.market_data import (
 from marketlab.providers.bcb import SERIES_CDI_DAILY
 from marketlab.strategies import StrategyInfo, get_strategy, list_strategies
 
-st.set_page_config(page_title="Strategy Lab", layout="wide")
+st.set_page_config(
+    page_title="Strategy Lab (Laboratório de Estratégias)", layout="wide"
+)
 
 _INSTRUMENT_HELP = (
-    "Exemplos: B3:PETR4, NASDAQ:AAPL, XETR:SAP, XTKS:7203, CRYPTO:BTCUSDT"
+    "Examples: B3:PETR4, NASDAQ:AAPL, XETR:SAP, XTKS:7203, CRYPTO:BTCUSDT"
 )
 
 _SIZING_RULES: dict[str, SizingRule] = {
-    "Fração fixa do patrimônio (fixed_fraction)": SizingRule.FIXED_FRACTION,
-    "Valor fixo em caixa (fixed_cash)": SizingRule.FIXED_CASH,
-    "Risco por operação (risk_per_trade)": SizingRule.RISK_PER_TRADE,
+    "Fixed fraction of equity (fração fixa do patrimônio, fixed_fraction)": (
+        SizingRule.FIXED_FRACTION
+    ),
+    "Fixed cash amount (valor fixo em caixa, fixed_cash)": SizingRule.FIXED_CASH,
+    "Risk per trade (risco por operação, risk_per_trade)": SizingRule.RISK_PER_TRADE,
 }
 
 _KIND_LABELS: dict[ObservationKind, str] = {
-    ObservationKind.STRENGTH: "Força",
-    ObservationKind.RISK: "Risco",
-    ObservationKind.QUESTION: "Pergunta",
-    ObservationKind.EXERCISE: "Exercício",
+    ObservationKind.STRENGTH: "Strength (Força)",
+    ObservationKind.RISK: "Risk (Risco)",
+    ObservationKind.QUESTION: "Question (Pergunta)",
+    ObservationKind.EXERCISE: "Exercise (Exercício)",
 }
 
 _SIDE_LABELS: dict[OrderSide, str] = {
-    OrderSide.BUY: "Compra",
-    OrderSide.SELL: "Venda",
+    OrderSide.BUY: "Buy (Compra)",
+    OrderSide.SELL: "Sell (Venda)",
 }
 
 
@@ -160,21 +164,24 @@ def _render_strategy_params(
 def _metric_rows(report: BacktestReport) -> list[tuple[str, str]]:
     metrics = report.metrics
     rows: list[tuple[str, str]] = [
-        ("Retorno total", format_percent(metrics.total_return)),
-        ("CAGR (anualizado)", format_percent(metrics.cagr)),
-        ("Volatilidade anualizada", format_percent(metrics.volatility)),
+        ("Total return (retorno total)", format_percent(metrics.total_return)),
+        ("CAGR (annualized)", format_percent(metrics.cagr)),
+        ("Annualized volatility", format_percent(metrics.volatility)),
         ("Sharpe", _format_ratio(metrics.sharpe)),
         ("Sortino", _format_ratio(metrics.sortino)),
-        ("Drawdown máximo", format_percent(metrics.max_drawdown)),
-        ("Operações (trades)", str(metrics.trades)),
-        ("Taxa de acerto", format_percent(metrics.win_rate)),
-        ("Fator de lucro", _format_ratio(metrics.profit_factor)),
-        ("Custos totais", format_money(metrics.total_costs)),
-        ("P&L realizado", format_money(metrics.realized_pnl)),
-        ("Exposição", format_percent(metrics.exposure)),
-        ("Giro (turnover, múltiplo do patrimônio médio)", f"{metrics.turnover:.2f}"),
+        ("Max drawdown (queda máxima)", format_percent(metrics.max_drawdown)),
+        ("Trades (operações)", str(metrics.trades)),
+        ("Win rate", format_percent(metrics.win_rate)),
+        ("Profit factor", _format_ratio(metrics.profit_factor)),
+        ("Total costs (custos)", format_money(metrics.total_costs)),
+        ("Realized P&L", format_money(metrics.realized_pnl)),
+        ("Exposure", format_percent(metrics.exposure)),
         (
-            "Buy and hold (instrumento)",
+            "Turnover (giro, multiple of average equity)",
+            f"{metrics.turnover:.2f}",
+        ),
+        (
+            "Buy and hold (instrument)",
             format_percent(report.buy_and_hold.total_return),
         ),
     ]
@@ -193,17 +200,17 @@ def _trade_rows(report: BacktestReport) -> list[dict[str, str]]:
     for trade in report.result.trades:
         rows.append(
             {
-                "Lado": _SIDE_LABELS.get(trade.side, trade.side.value),
-                "Entrada (UTC)": trade.entry_time.isoformat(),
-                "Saída (UTC)": trade.exit_time.isoformat(),
-                "Preço de entrada": str(trade.entry_price),
-                "Preço de saída": str(trade.exit_price),
-                "Quantidade": str(trade.quantity),
-                "P&L bruto": format_money(trade.gross_pnl),
-                "Custos": format_money(trade.costs),
-                "P&L líquido": format_money(trade.pnl),
-                "Motivo entrada": trade.entry_reason or "",
-                "Motivo saída": trade.exit_reason or "",
+                "Side": _SIDE_LABELS.get(trade.side, trade.side.value),
+                "Entry (UTC)": trade.entry_time.isoformat(),
+                "Exit (UTC)": trade.exit_time.isoformat(),
+                "Entry price": str(trade.entry_price),
+                "Exit price": str(trade.exit_price),
+                "Quantity": str(trade.quantity),
+                "Gross P&L": format_money(trade.gross_pnl),
+                "Costs": format_money(trade.costs),
+                "Net P&L": format_money(trade.pnl),
+                "Entry reason": trade.entry_reason or "",
+                "Exit reason": trade.exit_reason or "",
             }
         )
     return rows
@@ -216,10 +223,10 @@ def _rejected_order_rows(report: BacktestReport) -> list[dict[str, str]]:
             continue
         rows.append(
             {
-                "Data/hora (UTC)": order.created_at.isoformat(),
-                "Lado": _SIDE_LABELS.get(order.side, order.side.value),
-                "Quantidade": str(order.quantity),
-                "Motivo": order.reason or "",
+                "Timestamp (UTC)": order.created_at.isoformat(),
+                "Side": _SIDE_LABELS.get(order.side, order.side.value),
+                "Quantity": str(order.quantity),
+                "Reason": order.reason or "",
             }
         )
     return rows
@@ -228,91 +235,91 @@ def _rejected_order_rows(report: BacktestReport) -> list[dict[str, str]]:
 def _cost_rows(report: BacktestReport) -> list[dict[str, str]]:
     model = report.result.cost_model
     return [
-        {"Campo": "ID do modelo", "Valor": model.model_id},
-        {"Campo": "Fonte", "Valor": model.source},
-        {"Campo": "Data de vigência", "Valor": model.effective_date.isoformat()},
-        {"Campo": "Comissão fixa", "Valor": str(model.commission_fixed)},
-        {"Campo": "Comissão (bps)", "Valor": str(model.commission_bps)},
-        {"Campo": "Taxas de exchange (bps)", "Valor": str(model.exchange_fee_bps)},
-        {"Campo": "Slippage (bps)", "Valor": str(model.slippage_bps)},
+        {"Field": "Model ID", "Value": model.model_id},
+        {"Field": "Source", "Value": model.source},
+        {"Field": "Effective date", "Value": model.effective_date.isoformat()},
+        {"Field": "Fixed commission", "Value": str(model.commission_fixed)},
+        {"Field": "Commission (bps)", "Value": str(model.commission_bps)},
+        {"Field": "Exchange fees (bps)", "Value": str(model.exchange_fee_bps)},
+        {"Field": "Slippage (bps)", "Value": str(model.slippage_bps)},
     ]
 
 
 def _render_report(report: BacktestReport, benchmark: pd.Series | None) -> None:
     result = report.result
-    st.subheader("Relatório do backtest")
+    st.subheader("Backtest report (Relatório do backtest)")
     st.caption(
         f"{result.instrument.id} — {result.instrument.name} | "
-        f"estratégia: {result.strategy_name} | barras: {result.bars_count} | "
-        f"capital inicial: {format_money(result.initial_cash)}"
+        f"strategy: {result.strategy_name} | bars: {result.bars_count} | "
+        f"initial cash: {format_money(result.initial_cash)}"
     )
 
-    st.subheader("Métricas")
+    st.subheader("Metrics (Métricas)")
     st.dataframe(
-        pd.DataFrame(_metric_rows(report), columns=["Indicador", "Valor"]),
+        pd.DataFrame(_metric_rows(report), columns=["Metric", "Value"]),
         hide_index=True,
     )
 
-    st.subheader("Curva de patrimônio")
+    st.subheader("Equity curve (Curva de patrimônio)")
     st.plotly_chart(
         equity_chart(result.equity_curve, benchmark=benchmark),
         width="stretch",
     )
 
-    st.subheader("Operações")
+    st.subheader("Trades (Operações)")
     trades = _trade_rows(report)
     if trades:
         st.dataframe(pd.DataFrame(trades), hide_index=True)
     else:
-        st.info("Nenhuma operação concluída no período simulado.")
+        st.info("No completed trades in the simulated period.")
 
-    st.subheader("Ordens rejeitadas")
+    st.subheader("Rejected orders (Ordens rejeitadas)")
     rejected = _rejected_order_rows(report)
     if rejected:
         st.dataframe(pd.DataFrame(rejected), hide_index=True)
     else:
-        st.info("Nenhuma ordem rejeitada no período simulado.")
+        st.info("No rejected orders in the simulated period.")
 
-    st.subheader("Modelo de custos")
+    st.subheader("Cost model (Modelo de custos)")
     st.dataframe(pd.DataFrame(_cost_rows(report)), hide_index=True)
     if result.cost_is_default:
         st.warning(
-            "Atenção: foi usado o modelo de custos padrão (fallback). "
-            "Substitua por custos verificados da corretora/venue em config/costs.toml "
-            "antes de tirar conclusões."
+            "Warning: the default (fallback) cost model was used (modelo de "
+            "custos padrão). Replace it with verified broker/venue costs in "
+            "config/costs.toml before drawing conclusions."
         )
     else:
-        st.info("Modelo de custos específico do instrumento (não é fallback).")
+        st.info("Instrument-specific cost model (not a fallback).")
 
-    st.subheader("Notas metodológicas")
+    st.subheader("Methodology notes (Notas metodológicas)")
     for note in report.methodology_notes:
         st.markdown(f"- {note}")
 
-    st.subheader("Proveniência dos dados")
+    st.subheader("Data provenance (Proveniência dos dados)")
     st.dataframe(
         pd.DataFrame(provenance_rows(result.provenance)), hide_index=True
     )
 
 
 def _render_review_packet(packet: ReviewPacket) -> None:
-    st.subheader("Revisão pedagógica")
+    st.subheader("Pedagogical review (Revisão pedagógica)")
     rows = [
         {
-            "Tipo": _KIND_LABELS.get(observation.kind, observation.kind.value),
-            "Código": observation.code,
-            "Título": observation.title,
-            "Detalhe": observation.detail,
+            "Kind": _KIND_LABELS.get(observation.kind, observation.kind.value),
+            "Code": observation.code,
+            "Title": observation.title,
+            "Detail": observation.detail,
         }
         for observation in packet.observations
     ]
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True)
     else:
-        st.info("Nenhuma observação pedagógica foi gerada para este pacote.")
+        st.info("No pedagogical observations were generated for this packet.")
     st.info(
-        "Este pacote de revisão fica disponível na página Mentor, onde você pode "
-        "gerar uma revisão completa e conversar sobre os resultados. Conteúdo "
-        "educacional, não é recomendação de investimento."
+        "This review packet is available on the Mentor page, where you can "
+        "generate a full review and chat about the results. Educational "
+        "content — not investment advice (não é recomendação de investimento)."
     )
 
 
@@ -340,26 +347,26 @@ def _handle_run(
         st.session_state.pop(key, None)
     instrument_id = instrument_id.strip()
     if not instrument_id:
-        st.error("Informe o identificador do instrumento (ex.: B3:PETR4).")
+        st.error("Enter the instrument identifier (e.g. B3:PETR4).")
         return
     if start_day > end_day:
-        st.error("A data inicial deve ser anterior ou igual à data final.")
+        st.error("Start date must be earlier than or equal to end date.")
         return
     if not math.isfinite(initial_cash) or initial_cash <= 0:
-        st.error("O capital inicial deve ser maior que zero.")
+        st.error("Initial cash (caixa) must be greater than zero.")
         return
     if not math.isfinite(sizing_value) or sizing_value <= 0:
-        st.error("O valor de dimensionamento deve ser maior que zero.")
+        st.error("Sizing value must be greater than zero.")
         return
     if not (0.0 <= max_position_weight <= 1.0) or not (0.0 <= max_drawdown <= 1.0):
-        st.error("Os limites de risco devem estar entre 0 e 1 (0 desativa o limite).")
+        st.error("Risk limits must be between 0 and 1 (0 disables the limit).")
         return
 
     cdi_series: MacroSeries | None = None
     try:
         instrument = services.router.get_instrument(instrument_id)
         if instrument is None:
-            st.error(f"Instrumento desconhecido ou não suportado: {instrument_id}.")
+            st.error(f"Unknown or unsupported instrument: {instrument_id}.")
             return
         start_dt, end_dt = date_range_to_utc_window(
             start_day, end_day, instrument.venue.timezone
@@ -369,8 +376,8 @@ def _handle_run(
         )
         if not bars.bars:
             st.error(
-                "Nenhuma barra retornada para o período solicitado; não há dados "
-                "suficientes para executar o backtest."
+                "No bars returned for the requested period; there is not enough "
+                "data to run the backtest."
             )
             return
         if compare_cdi:
@@ -380,8 +387,8 @@ def _handle_run(
                 )
             except (ProviderError, DomainError, ValueError, httpx.HTTPError) as exc:
                 st.warning(
-                    f"Não foi possível obter o benchmark CDI ({exc}); o backtest "
-                    "será executado sem benchmark."
+                    f"Could not fetch the CDI benchmark ({exc}); the backtest "
+                    "will run without a benchmark."
                 )
                 cdi_series = None
         corporate_actions_unavailable = False
@@ -443,18 +450,19 @@ def _handle_run(
             )
         if corporate_actions_unavailable:
             st.warning(
-                "Proventos e desdobramentos indisponíveis no provedor para este "
-                "instrumento: o resultado é retorno apenas de preço (price-return "
-                "only); dividendos e splits podem estar ausentes."
+                "Corporate actions (proventos e desdobramentos) are unavailable "
+                "from the provider for this instrument: the result is "
+                "price-return only (retorno apenas de preço); dividends "
+                "(dividendos) and splits (desdobramentos) may be missing."
             )
     except DataQualityError as exc:
-        st.error(f"Os dados falharam na validação de qualidade: {exc}")
+        st.error(f"Data failed quality validation (qualidade dos dados): {exc}")
         return
     except InsufficientDataError as exc:
-        st.error(f"Dados insuficientes para o backtest: {exc}")
+        st.error(f"Insufficient data for the backtest: {exc}")
         return
     except (ProviderError, DomainError, ValueError, httpx.HTTPError, KeyError) as exc:
-        st.error(f"Não foi possível executar o backtest: {exc}")
+        st.error(f"Could not run the backtest: {exc}")
         return
 
     st.session_state["last_backtest_report"] = report
@@ -471,17 +479,18 @@ def _handle_run(
 
 def main() -> None:
     services = _get_services()
-    st.title("Strategy Lab")
+    st.title("Strategy Lab (Laboratório de Estratégias)")
     st.write(
-        "Configure e execute backtests determinísticos de estratégias sobre dados "
-        "históricos, com custos explícitos, controles de risco, benchmark CDI "
-        "opcional e revisão pedagógica. Nenhuma ordem real é executada e "
-        "desempenho passado não garante resultados futuros."
+        "Configure and run deterministic backtests (testes históricos) of "
+        "strategies on historical data, with explicit costs, risk controls, "
+        "optional CDI benchmark (referência) and pedagogical review. No real "
+        "order is executed and past performance does not guarantee future "
+        "results."
     )
 
-    st.subheader("Dados e período")
+    st.subheader("Data and period")
     instrument_id = st.text_input(
-        "Instrumento",
+        "Instrument",
         value="B3:PETR4",
         help=_INSTRUMENT_HELP,
         key="sl_instrument",
@@ -489,14 +498,14 @@ def main() -> None:
     col_start, col_end, col_tf = st.columns(3)
     with col_start:
         start_date = st.date_input(
-            "Data inicial", value=date(2023, 1, 1), key="sl_start"
+            "Start date", value=date(2023, 1, 1), key="sl_start"
         )
     with col_end:
-        end_date = st.date_input("Data final", value=date.today(), key="sl_end")
+        end_date = st.date_input("End date", value=date.today(), key="sl_end")
     with col_tf:
         st.selectbox(
             "Timeframe",
-            options=["D1 (diário)"],
+            options=["D1 (daily)"],
             index=0,
             key="sl_timeframe",
             disabled=True,
@@ -505,7 +514,7 @@ def main() -> None:
     with col_cash:
         initial_cash = float(
             st.number_input(
-                "Capital inicial",
+                "Initial cash (caixa)",
                 min_value=0.01,
                 value=1000.0,
                 step=100.0,
@@ -515,16 +524,16 @@ def main() -> None:
         )
     with col_cdi:
         compare_cdi = st.checkbox(
-            "Comparar com CDI", value=True, key="sl_compare_cdi"
+            "Compare with CDI", value=True, key="sl_compare_cdi"
         )
 
-    st.subheader("Estratégia")
+    st.subheader("Strategy (Estratégia)")
     strategy_infos = list_strategies()
     strategy_labels = {
         f"{info.title_pt} ({info.name})": info for info in strategy_infos
     }
     selected_label = st.selectbox(
-        "Estratégia",
+        "Strategy",
         options=list(strategy_labels),
         index=0,
         key="sl_strategy",
@@ -536,11 +545,11 @@ def main() -> None:
         selected_info.name, selected_strategy.params_model
     )
 
-    st.subheader("Controles de risco")
+    st.subheader("Risk controls (Controles de risco)")
     col_rule, col_size = st.columns(2)
     with col_rule:
         sizing_rule_label = st.selectbox(
-            "Regra de dimensionamento",
+            "Sizing rule",
             options=list(_SIZING_RULES),
             index=0,
             key="sl_sizing_rule",
@@ -548,7 +557,7 @@ def main() -> None:
     with col_size:
         sizing_value = float(
             st.number_input(
-                "Valor de dimensionamento",
+                "Sizing value",
                 min_value=0.0001,
                 value=0.95,
                 step=0.05,
@@ -560,7 +569,7 @@ def main() -> None:
     with col_weight:
         max_position_weight = float(
             st.number_input(
-                "Peso máximo da posição (0 = desativado)",
+                "Max position weight (peso máximo; 0 = disabled)",
                 min_value=0.0,
                 max_value=1.0,
                 value=0.0,
@@ -572,7 +581,7 @@ def main() -> None:
     with col_dd:
         max_drawdown = float(
             st.number_input(
-                "Drawdown máximo (0 = desativado)",
+                "Max drawdown (queda máxima; 0 = disabled)",
                 min_value=0.0,
                 max_value=1.0,
                 value=0.0,
@@ -583,10 +592,12 @@ def main() -> None:
         )
     with col_short:
         allow_short = st.checkbox(
-            "Permitir venda a descoberto (short)", value=False, key="sl_allow_short"
+            "Allow short selling (venda a descoberto, short)",
+            value=False,
+            key="sl_allow_short",
         )
 
-    if st.button("Executar backtest", key="sl_run_backtest"):
+    if st.button("Run backtest", key="sl_run_backtest"):
         _handle_run(
             services=services,
             instrument_id=instrument_id,
@@ -608,10 +619,10 @@ def main() -> None:
     )
     if stored_report is None:
         st.info(
-            "Configure os parâmetros e clique em “Executar backtest” para gerar o "
-            "relatório com métricas, curva de patrimônio, operações, ordens "
-            "rejeitadas, modelo de custos, notas metodológicas e proveniência. Os "
-            "dados históricos são obtidos sob demanda apenas ao executar."
+            "Configure the parameters and click “Run backtest” to generate the "
+            "report with metrics, equity curve, trades, rejected orders, cost "
+            "model, methodology notes and provenance (proveniência). Historical "
+            "data is fetched on demand only when you run."
         )
         return
 
@@ -623,10 +634,10 @@ def main() -> None:
     col_review, col_robust = st.columns(2)
     with col_review:
         request_review = st.button(
-            "Pedir revisão ao mentor", key="sl_request_review"
+            "Request mentor review", key="sl_request_review"
         )
     with col_robust:
-        request_robustness = st.button("Analisar robustez", key="sl_request_robustness")
+        request_robustness = st.button("Analyze robustness", key="sl_request_robustness")
 
     if request_review:
         try:
@@ -639,7 +650,7 @@ def main() -> None:
             KeyError,
         ) as exc:
             st.session_state.pop("last_review_packet", None)
-            st.error(f"Não foi possível gerar a revisão do backtest: {exc}")
+            st.error(f"Could not generate the backtest review: {exc}")
         else:
             st.session_state["last_review_packet"] = packet
 
@@ -648,8 +659,8 @@ def main() -> None:
         if context is None:
             st.session_state.pop("last_review_packet", None)
             st.error(
-                "Não há contexto de backtest armazenado para analisar a robustez; "
-                "execute o backtest novamente."
+                "No stored backtest context to analyze robustness; run the "
+                "backtest again."
             )
         else:
             try:
@@ -670,7 +681,7 @@ def main() -> None:
                 KeyError,
             ) as exc:
                 st.session_state.pop("last_review_packet", None)
-                st.error(f"Não foi possível analisar a robustez: {exc}")
+                st.error(f"Could not analyze robustness: {exc}")
             else:
                 st.session_state["last_review_packet"] = packet
 

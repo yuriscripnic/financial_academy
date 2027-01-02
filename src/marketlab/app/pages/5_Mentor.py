@@ -2,7 +2,7 @@
 
 Rendering never calls the LLM or the network: the optional LLM adapter is only
 instantiated to show its status, and every ``complete`` call happens inside a
-button handler ("Gerar revisão" or "Perguntar"). The OpenCode Go adapter
+button handler ("Generate review" or "Ask"). The OpenCode Go adapter
 (``OPENCODE_API_KEY``) is preferred when configured; otherwise the Anthropic
 adapter is used if its key is set. Without a key, or when the adapter cannot be
 initialised, the page falls back to the deterministic mentor and explains that
@@ -45,34 +45,37 @@ from marketlab.paper import PaperSnapshot
 
 st.set_page_config(page_title="Mentor", layout="wide")
 
-_DISCLAIMER = "Conteúdo educacional — não é recomendação de investimento."
+_DISCLAIMER = (
+    "Educational content — not investment advice (não é recomendação de "
+    "investimento)."
+)
 _KIND_LABELS: dict[ObservationKind, str] = {
-    ObservationKind.STRENGTH: "Força",
-    ObservationKind.RISK: "Risco",
-    ObservationKind.QUESTION: "Pergunta",
-    ObservationKind.EXERCISE: "Exercício",
+    ObservationKind.STRENGTH: "Strength (Força)",
+    ObservationKind.RISK: "Risk (Risco)",
+    ObservationKind.QUESTION: "Question (Pergunta)",
+    ObservationKind.EXERCISE: "Exercise (Exercício)",
 }
 _ExperienceLevel = Literal["beginner", "intermediate", "advanced"]
 _RiskTolerance = Literal["low", "medium", "high"]
 _EXPERIENCE_CHOICES: dict[_ExperienceLevel, str] = {
-    "beginner": "Iniciante (beginner)",
-    "intermediate": "Intermediário (intermediate)",
-    "advanced": "Avançado (advanced)",
+    "beginner": "Beginner (Iniciante)",
+    "intermediate": "Intermediate (Intermediário)",
+    "advanced": "Advanced (Avançado)",
 }
 _RISK_CHOICES: dict[_RiskTolerance, str] = {
-    "low": "Baixa (low)",
-    "medium": "Média (medium)",
-    "high": "Alta (high)",
+    "low": "Low (Baixa)",
+    "medium": "Medium (Média)",
+    "high": "High (Alta)",
 }
 _EXPERIENCE_TEXT: dict[str, str] = {
-    "beginner": "iniciante",
-    "intermediate": "intermediário",
-    "advanced": "avançado",
+    "beginner": "beginner (iniciante)",
+    "intermediate": "intermediate (intermediário)",
+    "advanced": "advanced (avançado)",
 }
 _RISK_TEXT: dict[str, str] = {
-    "low": "baixa",
-    "medium": "média",
-    "high": "alta",
+    "low": "low (baixa)",
+    "medium": "medium (média)",
+    "high": "high (alta)",
 }
 _SUBJECT_TYPES: tuple[str, ...] = (
     "strategy",
@@ -114,16 +117,16 @@ def _build_mentor_service(services: AppServices) -> tuple[MentorService, str, st
             )
         except Exception as exc:
             banner = (
-                "Mentor LLM desativado — não foi possível inicializar o OpenCode Go "
-                f"({exc}). As revisões e conversas usam o modo determinístico, "
-                "sem chamadas de rede."
+                "Mentor LLM disabled — could not initialize OpenCode Go "
+                f"({exc}). Reviews and chats use deterministic mode, without "
+                "network calls."
             )
             banner_level = "warning"
         else:
             banner = (
-                f"LLM ativo — OpenCode Go, modelo {settings.opencode_model}. As "
-                "respostas são verificadas contra o contexto determinístico e o "
-                "mentor nunca substitui os cálculos do sistema."
+                f"LLM active — OpenCode Go, model {settings.opencode_model}. "
+                "Responses are checked against the deterministic context and "
+                "the mentor never replaces the platform's calculations."
             )
             banner_level = "success"
     elif anthropic_key is not None and anthropic_key.get_secret_value().strip():
@@ -134,23 +137,23 @@ def _build_mentor_service(services: AppServices) -> tuple[MentorService, str, st
             )
         except Exception as exc:
             banner = (
-                "Mentor LLM desativado — não foi possível inicializar o LLM "
-                f"({exc}). As revisões e conversas usam o modo determinístico, "
-                "sem chamadas de rede."
+                "Mentor LLM disabled — could not initialize the Anthropic LLM "
+                f"({exc}). Reviews and chats use deterministic mode, without "
+                "network calls."
             )
             banner_level = "warning"
         else:
             banner = (
-                f"LLM ativo — modelo {settings.mentor_model}. As "
-                "respostas são verificadas contra o contexto determinístico e o "
-                "mentor nunca substitui os cálculos do sistema."
+                f"LLM active — Anthropic, model {settings.mentor_model}. "
+                "Responses are checked against the deterministic context and "
+                "the mentor never replaces the platform's calculations."
             )
             banner_level = "success"
     else:
         banner = (
-            "Mentor LLM desativado — nenhuma chave OPENCODE_API_KEY ou "
-            "MARKETLAB_ANTHROPIC_API_KEY configurada. As revisões e conversas "
-            "usam o modo determinístico, sem chamadas de rede."
+            "Mentor LLM disabled — no OPENCODE_API_KEY or "
+            "MARKETLAB_ANTHROPIC_API_KEY configured. Reviews and chats use "
+            "deterministic mode (modo determinístico), without network calls."
         )
         banner_level = "info"
     service = MentorService(
@@ -170,36 +173,38 @@ def _evidence_text(evidence: Mapping[str, object]) -> str:
 
 
 def _render_reply(reply: MentorReply) -> None:
-    badge = "Resposta do LLM" if reply.used_llm else "Revisão determinística"
+    badge = "LLM response" if reply.used_llm else "Deterministic review"
     st.markdown(f"**{badge}**")
     st.markdown(reply.text)
     for warning in reply.warnings:
         st.warning(warning)
     if not reply.used_llm:
         st.caption(
-            "Modo determinístico: nenhuma chamada a LLM foi feita; o texto foi "
-            "montado por regras a partir do pacote e do contexto pedagógico."
+            "Deterministic mode (modo determinístico): no LLM call was made; "
+            "the text was assembled by rules from the packet and the "
+            "pedagogical context."
         )
-    st.markdown(f"**Aviso:** {_DISCLAIMER}")
+    st.markdown(f"**Disclaimer:** {_DISCLAIMER}")
 
 
 def _render_profile(service: MentorService) -> None:
     profile = service.profile()
-    st.subheader("Perfil")
+    st.subheader("Profile (Perfil)")
     level_text = _EXPERIENCE_TEXT.get(
         profile.experience_level, profile.experience_level
     )
     risk_text = _RISK_TEXT.get(
         profile.self_declared_risk_tolerance, profile.self_declared_risk_tolerance
     )
-    goals_text = "; ".join(profile.goals) if profile.goals else "(nenhum)"
+    goals_text = "; ".join(profile.goals) if profile.goals else "(none)"
     topics_text = (
-        ", ".join(profile.topics_studied) if profile.topics_studied else "(nenhum)"
+        ", ".join(profile.topics_studied) if profile.topics_studied else "(none)"
     )
     st.markdown(
-        f"**Perfil atual:** nível {level_text}; tolerância a risco autodeclarada: "
-        f"{risk_text}.\n\n- **Objetivos:** {goals_text}\n"
-        f"- **Tópicos estudados:** {topics_text}"
+        f"**Current profile:** level {level_text}; self-declared risk "
+        f"tolerance (tolerância a risco): {risk_text}.\n\n"
+        f"- **Goals:** {goals_text}\n"
+        f"- **Topics studied:** {topics_text}"
     )
     experience_labels = list(_EXPERIENCE_CHOICES.values())
     experience_index = list(_EXPERIENCE_CHOICES).index(profile.experience_level)
@@ -207,28 +212,28 @@ def _render_profile(service: MentorService) -> None:
     risk_index = list(_RISK_CHOICES).index(profile.self_declared_risk_tolerance)
     with st.form("mentor_profile_form"):
         selected_experience = st.selectbox(
-            "Nível de experiência",
+            "Experience level",
             options=experience_labels,
             index=experience_index,
             key="mentor_profile_experience",
         )
         selected_risk = st.selectbox(
-            "Tolerância a risco autodeclarada",
+            "Self-declared risk tolerance (tolerância a risco)",
             options=risk_labels,
             index=risk_index,
             key="mentor_profile_risk",
         )
         goals_text_input = st.text_area(
-            "Objetivos (um por linha)",
+            "Goals (one per line)",
             value="\n".join(profile.goals),
             key="mentor_profile_goals",
         )
         topics_text_input = st.text_input(
-            "Tópicos estudados (separados por vírgula)",
+            "Topics studied (comma-separated)",
             value=", ".join(profile.topics_studied),
             key="mentor_profile_topics",
         )
-        submitted = st.form_submit_button("Salvar perfil")
+        submitted = st.form_submit_button("Save profile")
     if submitted:
         experience_value = next(
             value
@@ -255,53 +260,53 @@ def _render_profile(service: MentorService) -> None:
             )
             service.save_profile(new_profile)
         except _HANDLED_ERRORS as exc:
-            st.error(f"Não foi possível salvar o perfil: {exc}")
+            st.error(f"Could not save the profile: {exc}")
         else:
-            _push_flash("success", "Perfil salvo.")
+            _push_flash("success", "Profile saved.")
             st.rerun()
 
 
 def _render_journal(service: MentorService) -> None:
-    st.subheader("Diário")
+    st.subheader("Journal (Diário)")
     note = st.text_area(
-        "Nota do diário",
+        "Journal note",
         key="mentor_journal_note",
-        placeholder="Registre a tese, dúvidas e aprendizados desta análise...",
+        placeholder="Record the thesis, questions and lessons from this analysis...",
     )
     col_type, col_id = st.columns(2)
     with col_type:
         subject_type = st.selectbox(
-            "Tipo de assunto",
+            "Subject type",
             options=list(_SUBJECT_TYPES),
             index=0,
             key="mentor_journal_subject_type",
         )
     with col_id:
         subject_id = st.text_input(
-            "Identificador do assunto",
+            "Subject identifier",
             key="mentor_journal_subject_id",
-            placeholder="Ex.: B3:PETR4:sma_cross ou acc-1234",
+            placeholder="e.g. B3:PETR4:sma_cross or acc-1234",
         )
-    if st.button("Adicionar ao diário", key="mentor_journal_add"):
+    if st.button("Add to journal", key="mentor_journal_add"):
         if not note.strip() or not subject_id.strip():
-            st.error("Informe o assunto e a nota do diário antes de adicionar.")
+            st.error("Enter the subject and the journal note before adding.")
         else:
             try:
                 service.add_journal(subject_type, subject_id.strip(), note.strip())
             except _HANDLED_ERRORS as exc:
-                st.error(f"Não foi possível adicionar ao diário: {exc}")
+                st.error(f"Could not add to journal: {exc}")
             else:
-                st.success("Entrada adicionada ao diário.")
+                st.success("Journal entry added.")
     entries = service.journal()[:20]
     if entries:
         st.dataframe(
             pd.DataFrame(
                 [
                     {
-                        "Criado em (UTC)": entry.created_at.isoformat(),
-                        "Tipo": entry.subject_type,
-                        "Assunto": entry.subject_id,
-                        "Nota": entry.note,
+                        "Created at (UTC)": entry.created_at.isoformat(),
+                        "Type": entry.subject_type,
+                        "Subject": entry.subject_id,
+                        "Note": entry.note,
                     }
                     for entry in entries
                 ]
@@ -309,7 +314,7 @@ def _render_journal(service: MentorService) -> None:
             hide_index=True,
         )
     else:
-        st.info("Nenhuma entrada no diário ainda.")
+        st.info("No journal entries yet.")
 
 
 def _packet_options() -> list[tuple[str, ReviewPacket]]:
@@ -329,7 +334,10 @@ def _packet_options() -> list[tuple[str, ReviewPacket]]:
 
     stored_packet = st.session_state.get("last_review_packet")
     if isinstance(stored_packet, ReviewPacket):
-        _add(f"Pacote salvo — {stored_packet.subject} ({stored_packet.subject_id})", stored_packet)
+        _add(
+            f"Saved packet — {stored_packet.subject} ({stored_packet.subject_id})",
+            stored_packet,
+        )
 
     report = st.session_state.get("last_backtest_report")
     if isinstance(report, BacktestReport):
@@ -337,7 +345,7 @@ def _packet_options() -> list[tuple[str, ReviewPacket]]:
             backtest_packet = review_backtest(report)
         except _HANDLED_ERRORS as exc:
             st.warning(
-                f"Não foi possível montar o pacote do backtest salvo: {exc}"
+                f"Could not build the packet for the saved backtest: {exc}"
             )
         else:
             _add(f"Backtest — {report.result.strategy_name}", backtest_packet)
@@ -348,11 +356,11 @@ def _packet_options() -> list[tuple[str, ReviewPacket]]:
             case_packet = review_case_study(case_study)
         except _HANDLED_ERRORS as exc:
             st.warning(
-                f"Não foi possível montar o pacote do estudo de caso salvo: {exc}"
+                f"Could not build the packet for the saved case study: {exc}"
             )
         else:
             _add(
-                f"Estudo de caso — {case_study.request.instrument_id}",
+                f"Case study — {case_study.request.instrument_id}",
                 case_packet,
             )
 
@@ -362,7 +370,8 @@ def _packet_options() -> list[tuple[str, ReviewPacket]]:
             paper_packet = review_paper_portfolio(snapshot)
         except _HANDLED_ERRORS as exc:
             st.warning(
-                f"Não foi possível montar o pacote de paper trading salvo: {exc}"
+                f"Could not build the packet for the saved paper trading "
+                f"snapshot: {exc}"
             )
         else:
             _add(f"Paper trading — {snapshot.account_id}", paper_packet)
@@ -370,30 +379,30 @@ def _packet_options() -> list[tuple[str, ReviewPacket]]:
 
 
 def _render_packet(packet: ReviewPacket, label: str) -> None:
-    st.markdown(f"**Pacote selecionado:** {label}")
+    st.markdown(f"**Selected packet:** {label}")
     st.caption(
-        f"Assunto: {packet.subject} ({packet.subject_id}) | "
-        f"Gerado em (UTC): {packet.generated_at.isoformat()}"
+        f"Subject: {packet.subject} ({packet.subject_id}) | "
+        f"Generated at (UTC): {packet.generated_at.isoformat()}"
     )
     rows = [
         {
-            "Tipo": _KIND_LABELS.get(observation.kind, observation.kind.value),
-            "Código": observation.code,
-            "Título": observation.title,
-            "Detalhe": observation.detail,
-            "Evidências": _evidence_text(observation.evidence),
+            "Kind": _KIND_LABELS.get(observation.kind, observation.kind.value),
+            "Code": observation.code,
+            "Title": observation.title,
+            "Detail": observation.detail,
+            "Evidence": _evidence_text(observation.evidence),
         }
         for observation in packet.observations
     ]
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True)
     else:
-        st.info("Nenhuma observação pedagógica foi gerada para este pacote.")
+        st.info("No pedagogical observations were generated for this packet.")
     if packet.limitations:
-        st.markdown("**Limitações:**")
+        st.markdown("**Limitations:**")
         st.markdown("\n".join(f"- {item}" for item in packet.limitations))
     else:
-        st.caption("Nenhuma limitação informada para este pacote.")
+        st.caption("No limitations reported for this packet.")
 
 
 def _render_flashes() -> None:
@@ -414,10 +423,11 @@ def main() -> None:
     services = _get_services()
     st.title("Mentor")
     st.write(
-        "Mentor educacional com revisões fundamentadas em pacotes determinísticos "
-        "de backtests, estudos de caso e paper trading, diário de estudos e "
-        "conversa guiada. O mentor explica resultados e nunca substitui os "
-        "cálculos do sistema; nenhum número é inventado."
+        "Educational mentor with reviews grounded in deterministic packets from "
+        "backtests (testes históricos), case studies (estudos de caso) and "
+        "paper trading (simulação), plus a study journal (diário) and guided "
+        "chat. The mentor explains results and never replaces the platform's "
+        "calculations; no number is invented."
     )
     service, banner_level, banner = _build_mentor_service(services)
     if banner_level == "success":
@@ -431,13 +441,13 @@ def main() -> None:
     _render_profile(service)
     _render_journal(service)
 
-    st.subheader("Pacote em análise")
+    st.subheader("Packet under review")
     options = _packet_options()
     selected_packet: ReviewPacket | None = None
     if not options:
         st.info(
-            "Execute um backtest, estudo de caso ou ação de paper trading para "
-            "gerar um pacote de análise."
+            "Run a backtest, case study or paper trading action to generate an "
+            "analysis packet."
         )
     else:
         labels = [label for label, _ in options]
@@ -448,57 +458,57 @@ def main() -> None:
             if isinstance(stored_choice, str) and stored_choice not in labels:
                 st.session_state.pop(_PACKET_CHOICE_KEY, None)
             selected_label = st.radio(
-                "Selecione o pacote para análise",
+                "Select the packet to review",
                 options=labels,
                 index=0,
                 key=_PACKET_CHOICE_KEY,
             )
             selected_packet = dict(options)[selected_label]
         _render_packet(selected_packet, selected_label)
-        if st.button("Gerar revisão", key="mentor_generate_review"):
+        if st.button("Generate review", key="mentor_generate_review"):
             try:
                 review_reply = service.review(selected_packet)
             except _HANDLED_ERRORS as exc:
                 st.session_state.pop("last_mentor_reply", None)
-                st.error(f"Não foi possível gerar a revisão: {exc}")
+                st.error(f"Could not generate the review: {exc}")
             else:
                 st.session_state["last_mentor_reply"] = review_reply
     stored_reply = st.session_state.get("last_mentor_reply")
     if isinstance(stored_reply, MentorReply):
-        st.markdown("**Última revisão do mentor**")
+        st.markdown("**Latest mentor review**")
         _render_reply(stored_reply)
 
-    st.subheader("Conversa")
+    st.subheader("Conversation (Conversa)")
     question = st.text_input(
-        "Pergunta para o mentor",
+        "Question for the mentor",
         key="mentor_chat_question",
-        placeholder="Ex.: O que este drawdown significa para o meu plano?",
+        placeholder="e.g. What does this drawdown (queda máxima) mean for my plan?",
     )
-    if st.button("Perguntar", key="mentor_chat_ask"):
+    if st.button("Ask", key="mentor_chat_ask"):
         cleaned_question = question.strip()
         if not cleaned_question:
-            st.error("Digite uma pergunta para o mentor antes de perguntar.")
+            st.error("Type a question for the mentor before asking.")
         else:
             try:
                 chat_reply = service.chat(cleaned_question, selected_packet)
             except _HANDLED_ERRORS as exc:
                 st.session_state.pop("last_mentor_chat", None)
-                st.error(f"Não foi possível obter resposta do mentor: {exc}")
+                st.error(f"Could not get a reply from the mentor: {exc}")
             else:
                 st.session_state["last_mentor_chat"] = chat_reply
     stored_chat = st.session_state.get("last_mentor_chat")
     if isinstance(stored_chat, MentorReply):
-        st.markdown("**Última resposta do mentor**")
+        st.markdown("**Latest mentor reply**")
         _render_reply(stored_chat)
-    st.markdown("**Histórico da conversa**")
+    st.markdown("**Conversation history**")
     history = service.history(limit=20)
     if history:
         st.dataframe(
             pd.DataFrame(
                 [
                     {
-                        "Papel": "Usuário" if message.role == "user" else "Mentor",
-                        "Mensagem": message.content,
+                        "Role": "User" if message.role == "user" else "Mentor",
+                        "Message": message.content,
                     }
                     for message in history
                 ]
@@ -506,7 +516,7 @@ def main() -> None:
             hide_index=True,
         )
     else:
-        st.info("Nenhuma conversa registrada ainda.")
+        st.info("No conversation recorded yet.")
 
 
 main()

@@ -169,7 +169,10 @@ def test_sma_cross_params_defaults_and_validation():
 def test_sma_cross_metadata():
     s = SmaCrossStrategy()
     assert SmaCrossStrategy.name == "sma_cross"
-    assert SmaCrossStrategy.title_pt == "Cruzamento de médias com stop ATR"
+    assert (
+        SmaCrossStrategy.title_pt
+        == "Moving Average Crossover with ATR Stop (Cruzamento de Médias com Stop ATR)"
+    )
     assert SmaCrossStrategy.description_pt.strip() != ""
     assert isinstance(s.params, SmaCrossParams)
     assert s.required_indicators() == ("sma", "atr")

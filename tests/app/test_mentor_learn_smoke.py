@@ -321,7 +321,7 @@ def test_mentor_page_renders_without_llm_key(tmp_path, monkeypatch):
     config.get_settings.cache_clear()
     at = AppTest.from_file(str(PAGES / "5_Mentor.py"), default_timeout=15).run()
     assert not at.exception
-    assert any("desativado" in m.value.lower() or "determin" in m.value.lower() for m in at.markdown + at.info + at.warning)
+    assert any("disabled" in m.value.lower() or "determin" in m.value.lower() for m in at.markdown + at.info + at.warning)
     config.get_settings.cache_clear()
 
 
@@ -329,42 +329,72 @@ def test_learn_page_lists_articles_filters_and_renders_selected(monkeypatch):
     _no_network(monkeypatch)
     at = AppTest.from_file(str(_LEARN_PAGE), default_timeout=15).run()
     assert not at.exception
-    assert "Aprender" in [title.value for title in at.title]
+    assert "Learn (Aprender)" in [title.value for title in at.title]
     category = next(w for w in at.selectbox if w.key == "learn_category")
-    assert category.options[0] == "Todos"
-    for expected in ("financial-products", "technical-analysis", "trading-strategies"):
+    assert category.options[0] == "All (Todos)"
+    assert category.value == "All"
+    for expected in (
+        "Financial products (Produtos financeiros)",
+        "Technical analysis (Análise técnica)",
+        "Trading strategies (Estratégias de negociação)",
+    ):
         assert expected in category.options
     article_select = next(w for w in at.selectbox if w.key == "learn_article")
+    assert article_select.options[0] == "Select an article"
     joined_options = " | ".join(article_select.options)
-    assert "Média Móvel Simples (SMA)" in joined_options
-    assert "Erros comuns em backtests" in joined_options
+    assert "Simple Moving Average — SMA (Média Móvel Simples)" in joined_options
+    assert "Common Backtest Mistakes (Erros Comuns em Backtests)" in joined_options
     # no article selected yet: list categories and all article titles
-    tables_text = " ".join(str(frame.value) for frame in at.dataframe)
+    frame = at.dataframe[0].value
+    assert list(frame.columns) == ["Title", "Category", "Slug"]
+    listed_titles = set(frame["Title"])
+    assert (
+        "Moving Average Crossover with ATR Stop (Cruzamento de Médias com Stop ATR)"
+        in listed_titles
+    )
+    assert "Common Backtest Mistakes (Erros Comuns em Backtests)" in listed_titles
     markdown_text = " ".join(markdown.value for markdown in at.markdown)
-    combined = f"{tables_text} {markdown_text}"
-    assert "Cruzamento de médias móveis com stop ATR" in combined
+    assert "Select an article" in markdown_text or any(
+        "Select an article" in caption.value for caption in at.caption
+    )
     metric_labels = [metric.label for metric in at.metric]
-    assert "financial-products" in metric_labels
-    assert "technical-analysis" in metric_labels
+    assert "Financial products (Produtos financeiros)" in metric_labels
+    assert "Technical analysis (Análise técnica)" in metric_labels
+    assert "Trading strategies (Estratégias de negociação)" in metric_labels
 
-    # filter by category narrows the article list
+    # filter by category narrows the article list (value stays machine-readable)
     at = category.set_value("technical-analysis").run()
     assert not at.exception
     article_select = next(w for w in at.selectbox if w.key == "learn_article")
     joined = " | ".join(article_select.options)
-    assert "Média Móvel Simples (SMA)" in joined
-    assert "Índice de Força Relativa (RSI)" in joined
-    assert "Erros comuns em backtests" not in joined
+    assert "Simple Moving Average — SMA (Média Móvel Simples)" in joined
+    assert "Relative Strength Index — RSI (Índice de Força Relativa)" in joined
+    assert "Common Backtest Mistakes" not in joined
 
-    # select an article renders title, metadata and all sections
-    sma_option = next(o for o in article_select.options if "Média Móvel Simples" in o)
+    # select an article renders title, metadata, all sections, LaTeX and chart
+    sma_option = next(
+        o for o in article_select.options if "Simple Moving Average" in o
+    )
     at = article_select.set_value(sma_option).run()
     assert not at.exception
     markdown_text = " ".join(markdown.value for markdown in at.markdown)
-    for section in ("Explicação", "Exemplo", "Erros comuns", "Exercícios", "Fontes"):
+    for section in ("Explanation", "Example", "Common mistakes", "Exercises", "Sources"):
         assert section in markdown_text
-    assert "SMA_t" in markdown_text
+    latex_values = [latex.value for latex in at.latex]
+    assert latex_values
+    assert any("SMA" in value for value in latex_values)
+    assert len(at.get("plotly_chart")) == 1
+    assert any(
+        caption.value
+        == "Illustrative example data (dados ilustrativos) — not real market data."
+        for caption in at.caption
+    )
     assert any("technical-analysis" in caption.value for caption in at.caption)
+    assert any(
+        "not investment advice (não é recomendação de investimento)"
+        in caption.value
+        for caption in at.caption
+    )
 
 
 def test_mentor_page_with_key_and_missing_anthropic_shows_disabled_banner(
@@ -378,7 +408,7 @@ def test_mentor_page_with_key_and_missing_anthropic_shows_disabled_banner(
     assert not at.exception
     banners = [m.value for m in [*at.markdown, *at.info, *at.warning]]
     assert any(
-        "desativado" in banner.lower() and "anthropic" in banner.lower()
+        "disabled" in banner.lower() and "anthropic" in banner.lower()
         for banner in banners
     )
     assert any("determin" in banner.lower() for banner in banners)
@@ -403,7 +433,10 @@ def test_mentor_page_active_llm_banner_without_calling_llm_on_render(
         m.value for m in [*at.markdown, *at.info, *at.warning, *at.success]
     ]
     assert any(
-        "LLM ativo" in banner and "claude-sonnet-5-6" in banner for banner in banners
+        "LLM active" in banner
+        and "Anthropic" in banner
+        and "claude-sonnet-5-6" in banner
+        for banner in banners
     )
     assert _FakeAnthropicLLM.instances
     instance = _FakeAnthropicLLM.instances[0]
@@ -428,7 +461,7 @@ def test_mentor_page_prefers_opencode_go_with_default_model(
         m.value for m in [*at.markdown, *at.info, *at.warning, *at.success]
     ]
     assert any(
-        "LLM ativo" in banner
+        "LLM active" in banner
         and "OpenCode Go" in banner
         and "deepseek-v4.1-flash" in banner
         for banner in banners
@@ -454,10 +487,10 @@ def test_mentor_page_without_subject_shows_guidance_and_no_review_button(
     assert not at.exception
     texts = [info.value for info in at.info] + [m.value for m in at.markdown]
     assert any(
-        "Execute um backtest, estudo de caso ou ação de paper trading" in text
+        "Run a backtest, case study or paper trading action" in text
         for text in texts
     )
-    assert not any(button.label == "Gerar revisão" for button in at.button)
+    assert not any(button.label == "Generate review" for button in at.button)
 
 
 def test_mentor_page_prefilled_backtest_shows_packet_without_llm_call(
@@ -472,16 +505,21 @@ def test_mentor_page_prefilled_backtest_shows_packet_without_llm_call(
     text = " ".join(markdown.value for markdown in at.markdown)
     assert "Backtest — sma_cross" in text
     observation_frames = [
-        frame.value for frame in at.dataframe if "Código" in frame.value.columns
+        frame.value for frame in at.dataframe if "Code" in frame.value.columns
     ]
     assert len(observation_frames) == 1
     frame = observation_frames[0]
-    assert list(frame.columns) == ["Tipo", "Código", "Título", "Detalhe", "Evidências"]
-    assert set(frame["Tipo"]) <= {"Força", "Risco", "Pergunta", "Exercício"}
-    assert "small_sample" in set(frame["Código"])
-    assert "high_drawdown" in set(frame["Código"])
-    assert "Desempenho passado não garante resultados futuros." in text
-    assert any(button.label == "Gerar revisão" for button in at.button)
+    assert list(frame.columns) == ["Kind", "Code", "Title", "Detail", "Evidence"]
+    assert set(frame["Kind"]) <= {
+        "Strength (Força)",
+        "Risk (Risco)",
+        "Question (Pergunta)",
+        "Exercise (Exercício)",
+    }
+    assert "small_sample" in set(frame["Code"])
+    assert "high_drawdown" in set(frame["Code"])
+    assert "Past performance does not guarantee future results." in text
+    assert any(button.label == "Generate review" for button in at.button)
 
 
 def test_mentor_page_multiple_packets_offer_radio_selection(tmp_path, monkeypatch):
@@ -496,9 +534,9 @@ def test_mentor_page_multiple_packets_offer_radio_selection(tmp_path, monkeypatc
     assert not at.exception
     radio = next(widget for widget in at.radio if widget.key == "mentor_packet_choice")
     joined = " | ".join(radio.options)
-    assert "Pacote salvo — backtest (B3:PETR4:sma_cross)" in joined
+    assert "Saved packet — backtest (B3:PETR4:sma_cross)" in joined
     assert "Backtest — sma_cross" in joined
-    assert "Estudo de caso — B3:PETR4" in joined
+    assert "Case study — B3:PETR4" in joined
     assert "Paper trading — acc-1" in joined
     assert len(radio.options) == 4
 
@@ -508,10 +546,10 @@ def test_mentor_page_multiple_packets_offer_radio_selection(tmp_path, monkeypatc
     text = " ".join(markdown.value for markdown in at.markdown)
     assert "Paper trading — acc-1" in text
     observation_frames = [
-        frame.value for frame in at.dataframe if "Código" in frame.value.columns
+        frame.value for frame in at.dataframe if "Code" in frame.value.columns
     ]
     assert len(observation_frames) == 1
-    assert "small_sample" in set(observation_frames[0]["Código"])
+    assert "small_sample" in set(observation_frames[0]["Code"])
 
 
 def test_mentor_page_deterministic_review_button_persists_reply(tmp_path, monkeypatch):
@@ -520,16 +558,16 @@ def test_mentor_page_deterministic_review_button_persists_reply(tmp_path, monkey
     at = AppTest.from_file(str(_MENTOR_PAGE), default_timeout=15)
     at.session_state["last_backtest_report"] = _report()
     at.run()
-    button = next(b for b in at.button if b.label == "Gerar revisão")
+    button = next(b for b in at.button if b.label == "Generate review")
     at = button.click().run()
     assert not at.exception
     reply = at.session_state["last_mentor_reply"]
     assert isinstance(reply, MentorReply)
     assert reply.used_llm is False
     text = " ".join(m.value for m in at.markdown)
-    assert "Revisão determinística" in text
-    assert "Revisão determinística:" in text
-    assert "Conteúdo educacional — não é recomendação de investimento." in text
+    assert "Deterministic review" in text
+    assert "Deterministic review:" in text
+    assert "not investment advice (não é recomendação de investimento)" in text
     assert not at.error
     # review persisted with provenance flags
     reviews = _mentor_repository(url).list_reviews()
@@ -539,7 +577,7 @@ def test_mentor_page_deterministic_review_button_persists_reply(tmp_path, monkey
     at = at.run()
     assert not at.exception
     assert at.session_state["last_mentor_reply"] == reply
-    assert any("Revisão determinística" in m.value for m in at.markdown)
+    assert any("Deterministic review" in m.value for m in at.markdown)
 
 
 def test_mentor_page_review_llm_failure_shows_error(tmp_path, monkeypatch):
@@ -555,11 +593,11 @@ def test_mentor_page_review_llm_failure_shows_error(tmp_path, monkeypatch):
     at.run()
     assert not at.exception
     assert any("resposta antiga" in m.value for m in at.markdown)
-    button = next(b for b in at.button if b.label == "Gerar revisão")
+    button = next(b for b in at.button if b.label == "Generate review")
     at = button.click().run()
     assert not at.exception
     assert len(at.error) >= 1
-    assert any("Não foi possível gerar a revisão" in error.value for error in at.error)
+    assert any("Could not generate the review" in error.value for error in at.error)
     assert "last_mentor_reply" not in at.session_state
     assert not any("resposta antiga" in m.value for m in at.markdown)
 
@@ -575,7 +613,7 @@ def test_mentor_page_llm_review_renders_badge_and_grounding_warnings(
     at.session_state["last_backtest_report"] = _report()
     at.run()
     assert not at.exception
-    button = next(b for b in at.button if b.label == "Gerar revisão")
+    button = next(b for b in at.button if b.label == "Generate review")
     at = button.click().run()
     assert not at.exception
     reply = at.session_state["last_mentor_reply"]
@@ -584,14 +622,14 @@ def test_mentor_page_llm_review_renders_badge_and_grounding_warnings(
     assert reply.warnings
     assert any("99.9" in warning for warning in reply.warnings)
     text = " ".join(m.value for m in at.markdown)
-    assert "Resposta do LLM" in text
-    assert "Revisão determinística" not in text
+    assert "LLM response" in text
+    assert "Deterministic review" not in text
     assert any(
-        "Números não encontrados no contexto" in warning.value
+        "Numbers not found in context" in warning.value
         for warning in at.warning
     )
     assert any(
-        "Conteúdo educacional — não é recomendação de investimento." in m.value
+        "not investment advice (não é recomendação de investimento)" in m.value
         for m in at.markdown
     )
     assert not at.error
@@ -613,12 +651,14 @@ def test_mentor_page_saves_profile_and_shows_current(tmp_path, monkeypatch):
     goals = next(w for w in at.text_area if w.key == "mentor_profile_goals")
     topics = next(w for w in at.text_input if w.key == "mentor_profile_topics")
     experience.set_value(
-        next(option for option in experience.options if "intermediate" in option)
+        next(option for option in experience.options if "intermediate" in option.lower())
     )
-    risk.set_value(next(option for option in risk.options if "high" in option))
+    risk.set_value(
+        next(option for option in risk.options if "high" in option.lower())
+    )
     goals.set_value("Aprender risco\nMontar diário\n\n")
     topics.set_value("SMA, RSI , , ")
-    save = next(b for b in at.button if b.label == "Salvar perfil")
+    save = next(b for b in at.button if b.label == "Save profile")
     at = save.click().run()
     assert not at.exception
     saved = _mentor_repository(url).get_profile()
@@ -626,7 +666,7 @@ def test_mentor_page_saves_profile_and_shows_current(tmp_path, monkeypatch):
     assert saved.self_declared_risk_tolerance == "high"
     assert saved.goals == ["Aprender risco", "Montar diário"]
     assert saved.topics_studied == ["SMA", "RSI"]
-    assert any("Perfil salvo" in success.value for success in at.success)
+    assert any("Profile saved" in success.value for success in at.success)
     text = " ".join(m.value for m in at.markdown)
     assert "Aprender risco" in text
 
@@ -644,7 +684,7 @@ def test_mentor_page_adds_journal_entry_and_lists_recent(tmp_path, monkeypatch):
     note.set_value("Minha tese inicial")
     subject_type.set_value("backtest")
     subject_id.set_value("B3:PETR4:sma_cross")
-    add = next(b for b in at.button if b.label == "Adicionar ao diário")
+    add = next(b for b in at.button if b.label == "Add to journal")
     at = add.click().run()
     assert not at.exception
     entries = _mentor_repository(url).list_journal()
@@ -652,21 +692,21 @@ def test_mentor_page_adds_journal_entry_and_lists_recent(tmp_path, monkeypatch):
     assert entries[0].note == "Minha tese inicial"
     assert entries[0].subject_type == "backtest"
     assert entries[0].subject_id == "B3:PETR4:sma_cross"
-    assert any("diário" in success.value.lower() for success in at.success)
-    journal_frames = [f.value for f in at.dataframe if "Nota" in f.value.columns]
+    assert any("journal entry added" in success.value.lower() for success in at.success)
+    journal_frames = [f.value for f in at.dataframe if "Note" in f.value.columns]
     assert len(journal_frames) == 1
-    assert "Minha tese inicial" in list(journal_frames[0]["Nota"])
+    assert "Minha tese inicial" in list(journal_frames[0]["Note"])
 
 
 def test_mentor_page_journal_rejects_empty_note(tmp_path, monkeypatch):
     _no_network(monkeypatch)
     url = _configure_db(tmp_path, monkeypatch)
     at = AppTest.from_file(str(_MENTOR_PAGE), default_timeout=15).run()
-    add = next(b for b in at.button if b.label == "Adicionar ao diário")
+    add = next(b for b in at.button if b.label == "Add to journal")
     at = add.click().run()
     assert not at.exception
     assert len(at.error) >= 1
-    assert any("diário" in error.value.lower() for error in at.error)
+    assert any("journal" in error.value.lower() for error in at.error)
     assert _mentor_repository(url).list_journal() == []
 
 
@@ -679,32 +719,32 @@ def test_mentor_page_chat_deterministic_and_history(tmp_path, monkeypatch):
     assert not at.exception
     question = next(w for w in at.text_input if w.key == "mentor_chat_question")
     question.set_value("O que é drawdown?")
-    ask = next(b for b in at.button if b.label == "Perguntar")
+    ask = next(b for b in at.button if b.label == "Ask")
     at = ask.click().run()
     assert not at.exception
     reply = at.session_state["last_mentor_chat"]
     assert isinstance(reply, MentorReply)
     assert reply.used_llm is False
     text = " ".join(m.value for m in at.markdown)
-    assert "Resposta determinística do mentor" in text
-    assert "Conteúdo educacional — não é recomendação de investimento." in text
-    history_frames = [f.value for f in at.dataframe if "Papel" in f.value.columns]
+    assert "Deterministic mentor reply" in text
+    assert "not investment advice (não é recomendação de investimento)" in text
+    history_frames = [f.value for f in at.dataframe if "Role" in f.value.columns]
     assert len(history_frames) == 1
     history = history_frames[0]
-    assert history.iloc[0]["Papel"] == "Usuário"
-    assert "O que é drawdown?" in " ".join(history["Mensagem"])
-    assert any(role == "Mentor" for role in history["Papel"])
+    assert history.iloc[0]["Role"] == "User"
+    assert "O que é drawdown?" in " ".join(history["Message"])
+    assert any(role == "Mentor" for role in history["Role"])
 
 
 def test_mentor_page_chat_rejects_empty_question(tmp_path, monkeypatch):
     _no_network(monkeypatch)
     url = _configure_db(tmp_path, monkeypatch)
     at = AppTest.from_file(str(_MENTOR_PAGE), default_timeout=15).run()
-    ask = next(b for b in at.button if b.label == "Perguntar")
+    ask = next(b for b in at.button if b.label == "Ask")
     at = ask.click().run()
     assert not at.exception
     assert len(at.error) >= 1
-    assert any("pergunta" in error.value.lower() for error in at.error)
+    assert any("question" in error.value.lower() for error in at.error)
     assert "last_mentor_chat" not in at.session_state
     # no chat messages persisted
     assert _mentor_repository(url).list_chat() == []

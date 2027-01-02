@@ -9,31 +9,32 @@ st.set_page_config(page_title="Financial Market Lab", layout="wide")
 
 st.title("Financial Market Lab")
 st.write(
-    "Plataforma educacional de pesquisa de mercado, análise técnica, "
-    "backtesting e paper trading. Nenhuma ordem real é executada: todo o "
-    "conteúdo tem finalidade de estudo e pesquisa, e os dados exibidos trazem "
-    "sua proveniência."
+    "Educational platform for market research, technical analysis, backtesting "
+    "(testes históricos) and paper trading (simulação). No real order is "
+    "executed: all content is for study and research purposes, and displayed "
+    "data carries its provenance (proveniência)."
 )
 
-st.subheader("Páginas")
+st.subheader("Pages")
 _PAGES: tuple[tuple[str, str, str], ...] = (
     (
         "pages/1_Explorer.py",
-        "Explorador de Mercado",
-        "Consulte barras OHLCV sob demanda, indicadores (SMA, EMA, Bollinger), "
-        "qualidade dos dados e proveniência.",
+        "Explorer (Explorador)",
+        "Query OHLCV bars on demand, indicators (SMA, EMA, Bollinger), data "
+        "quality (qualidade dos dados) and provenance (proveniência).",
     ),
     (
         "pages/2_Case_Study.py",
-        "Estudo de Caso",
-        "Simule um aporte único com retorno total: splits, dividendos, custos, "
-        "câmbio, benchmark CDI opcional e notas metodológicas.",
+        "Case Study (Estudo de Caso)",
+        "Simulate a lump-sum investment with total return: splits "
+        "(desdobramentos), dividends (dividendos), costs, FX, optional CDI "
+        "benchmark (referência) and methodology notes.",
     ),
     (
         "pages/3_Strategy_Lab.py",
-        "Strategy Lab",
-        "Configure estratégias e controles de risco, execute backtests com custos "
-        "explícitos, compare com CDI e peça revisão pedagógica ao mentor.",
+        "Strategy Lab (Laboratório de Estratégias)",
+        "Configure strategies and risk controls, run backtests with explicit "
+        "costs, compare with CDI and request a pedagogical review from the mentor.",
     ),
 )
 

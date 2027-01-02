@@ -1,9 +1,9 @@
 """Paper Trading page: persistent simulated accounts, orders and mentor review.
 
-Network calls only happen inside button handlers ("Atualizar cotação",
-"Enviar ordem", "Processar ordens abertas", "Avaliar agora" and the mentor
-review when no stored snapshot is available). Rendering never fetches quotes,
-never fabricates prices and never places orders automatically. No real order
+Network calls only happen inside button handlers ("Refresh quote", "Send
+order", "Process open orders", "Evaluate now" and the mentor review when no
+stored snapshot is available). Rendering never fetches quotes, never
+fabricates prices and never places orders automatically. No real order
 execution occurs: everything is simulated against the latest provider quote.
 """
 
@@ -36,45 +36,74 @@ from marketlab.ports.market_data import ProviderError
 from marketlab.storage.repositories import PaperAccount
 from marketlab.strategies import list_strategies
 
-st.set_page_config(page_title="Paper Trading", layout="wide")
+st.set_page_config(page_title="Paper Trading (Simulação)", layout="wide")
 
-_INSTRUMENT_HELP = "Exemplos: B3:PETR4, NASDAQ:AAPL, CRYPTO:BTCUSDT"
+_INSTRUMENT_HELP = "Examples: B3:PETR4, NASDAQ:AAPL, CRYPTO:BTCUSDT"
 _CURRENCIES: tuple[str, ...] = ("BRL", "USD", "USDT")
 
 _SIZING_RULES: dict[str, SizingRule] = {
-    "Fração fixa do patrimônio (fixed_fraction)": SizingRule.FIXED_FRACTION,
-    "Valor fixo em caixa (fixed_cash)": SizingRule.FIXED_CASH,
-    "Risco por operação (risk_per_trade)": SizingRule.RISK_PER_TRADE,
+    "Fixed fraction of equity (fração fixa do patrimônio, fixed_fraction)": (
+        SizingRule.FIXED_FRACTION
+    ),
+    "Fixed cash amount (valor fixo em caixa, fixed_cash)": SizingRule.FIXED_CASH,
+    "Risk per trade (risco por operação, risk_per_trade)": SizingRule.RISK_PER_TRADE,
 }
 
 _SIDES: dict[str, OrderSide] = {
-    "Compra": OrderSide.BUY,
-    "Venda": OrderSide.SELL,
+    "Buy (Compra)": OrderSide.BUY,
+    "Sell (Venda)": OrderSide.SELL,
 }
 _SIDE_LABELS: dict[OrderSide, str] = {
-    OrderSide.BUY: "Compra",
-    OrderSide.SELL: "Venda",
+    OrderSide.BUY: "Buy (Compra)",
+    OrderSide.SELL: "Sell (Venda)",
 }
 _ORDER_TYPES: dict[str, OrderType] = {
-    "Mercado": OrderType.MARKET,
-    "Limitada": OrderType.LIMIT,
+    "Market (Mercado)": OrderType.MARKET,
+    "Limit (Limitada)": OrderType.LIMIT,
 }
 _ORDER_TYPE_LABELS: dict[OrderType, str] = {
-    OrderType.MARKET: "Mercado",
-    OrderType.LIMIT: "Limitada",
+    OrderType.MARKET: "Market (Mercado)",
+    OrderType.LIMIT: "Limit (Limitada)",
 }
 _DELAY_LABELS: dict[DelayStatus, str] = {
-    DelayStatus.REALTIME: "tempo real",
-    DelayStatus.DELAYED: "atrasado",
-    DelayStatus.END_OF_DAY: "fim de dia",
-    DelayStatus.UNKNOWN: "desconhecido",
+    DelayStatus.REALTIME: "real-time",
+    DelayStatus.DELAYED: "delayed",
+    DelayStatus.END_OF_DAY: "end of day",
+    DelayStatus.UNKNOWN: "unknown",
 }
 _KIND_LABELS: dict[ObservationKind, str] = {
-    ObservationKind.STRENGTH: "Força",
-    ObservationKind.RISK: "Risco",
-    ObservationKind.QUESTION: "Pergunta",
-    ObservationKind.EXERCISE: "Exercício",
+    ObservationKind.STRENGTH: "Strength (Força)",
+    ObservationKind.RISK: "Risk (Risco)",
+    ObservationKind.QUESTION: "Question (Pergunta)",
+    ObservationKind.EXERCISE: "Exercise (Exercício)",
 }
+_REASON_LABELS: dict[str, str] = {
+    "insufficient_cash": "Insufficient cash (caixa insuficiente) [insufficient_cash]",
+    "outside_session": "Outside session (fora do pregão) [outside_session]",
+    "not_shortable": (
+        "Short selling not allowed (venda a descoberto não permitida) [not_shortable]"
+    ),
+    "short_disabled": (
+        "Short selling disabled (venda a descoberto desativada) [short_disabled]"
+    ),
+    "insufficient_position": (
+        "Insufficient position (posição insuficiente) [insufficient_position]"
+    ),
+    "invalid_quantity": "Invalid quantity (quantidade inválida) [invalid_quantity]",
+    "invalid_price": "Invalid price (preço inválido) [invalid_price]",
+    "below_min_size": "Below minimum size (abaixo do tamanho mínimo) [below_min_size]",
+    "max_drawdown_halt": (
+        "Max drawdown halt (bloqueio por queda máxima) [max_drawdown_halt]"
+    ),
+    "max_daily_loss_halt": (
+        "Daily loss limit hit (limite de perda diária) [max_daily_loss_halt]"
+    ),
+    "resized_to_limit": "Resized to limit (ajustada ao limite) [resized_to_limit]",
+}
+
+
+def _reason_text(code: str) -> str:
+    return _REASON_LABELS.get(code, code)
 
 _HANDLED_ERRORS = (ProviderError, DomainError, ValueError, httpx.HTTPError, KeyError)
 _SNAPSHOT_KEY = "last_paper_snapshot"
@@ -109,11 +138,11 @@ def _account_rows(accounts: Sequence[PaperAccount]) -> list[dict[str, str]]:
     return [
         {
             "ID": account.id[:8],
-            "Nome": account.name,
-            "Instrumento": account.instrument_id,
-            "Moeda": account.base_currency,
-            "Capital inicial": format_money(account.initial_cash),
-            "Criada em (UTC)": account.created_at.isoformat(),
+            "Name": account.name,
+            "Instrument": account.instrument_id,
+            "Currency": account.base_currency,
+            "Initial cash": format_money(account.initial_cash),
+            "Created at (UTC)": account.created_at.isoformat(),
         }
         for account in accounts
     ]
@@ -128,70 +157,70 @@ def _report_order_result(order: Order) -> None:
             "n/d" if order.avg_fill_price is None else f"{order.avg_fill_price:.2f}"
         )
         st.success(
-            f"Ordem executada: {summary} a {price_text} (id {order.order_id[:8]})."
+            f"Order executed: {summary} at {price_text} (id {order.order_id[:8]})."
         )
     elif order.status is OrderStatus.PENDING:
         st.info(
-            f"Ordem pendente registrada: {summary} (id {order.order_id[:8]}). "
-            "Use “Processar ordens abertas” para tentar executá-la novamente."
+            f"Pending order registered: {summary} (id {order.order_id[:8]}). "
+            "Use “Process open orders” to try to fill it again."
         )
     elif order.status is OrderStatus.REJECTED:
-        reason = order.reason or "motivo não informado"
-        st.error(f"Ordem rejeitada: {summary}. Motivo: {reason}.")
+        reason = _reason_text(order.reason) if order.reason else "reason not informed"
+        st.error(f"Order rejected: {summary}. Reason: {reason}.")
     else:
-        st.info(f"Ordem em status {order.status.value}: {summary}.")
+        st.info(f"Order in status {order.status.value}: {summary}.")
 
 
 def _render_snapshot(snapshot: PaperSnapshot) -> None:
     quote = snapshot.quote
     delay_label = _DELAY_LABELS.get(quote.delay_status, quote.delay_status.value)
     st.markdown(
-        f"**Cotação:** {quote.price:.2f} {snapshot.base_currency} | "
-        f"**Provedor:** {quote.provider_id} | "
-        f"**Horário (UTC):** {quote.timestamp.isoformat()} | "
-        f"**Atraso:** {delay_label}"
+        f"**Quote (cotação):** {quote.price:.2f} {snapshot.base_currency} | "
+        f"**Provider:** {quote.provider_id} | "
+        f"**Timestamp (UTC):** {quote.timestamp.isoformat()} | "
+        f"**Delay:** {delay_label}"
     )
 
     col_cash, col_equity, col_real, col_unreal = st.columns(4)
     with col_cash:
-        st.metric("Caixa", format_money(snapshot.cash))
+        st.metric("Cash (caixa)", format_money(snapshot.cash))
     with col_equity:
-        st.metric("Patrimônio", format_money(snapshot.equity))
+        st.metric("Equity (patrimônio)", format_money(snapshot.equity))
     with col_real:
-        st.metric("P&L realizado", format_money(snapshot.realized_pnl))
+        st.metric("Realized P&L", format_money(snapshot.realized_pnl))
     with col_unreal:
-        st.metric("P&L não realizado", format_money(snapshot.unrealized_pnl))
+        st.metric("Unrealized P&L", format_money(snapshot.unrealized_pnl))
 
-    st.markdown("**Posições**")
+    st.markdown("**Positions (posições)**")
     if snapshot.positions:
         positions_df = pd.DataFrame(
             [
                 {
-                    "instrument_id": position.instrument_id,
-                    "quantity": str(position.quantity),
-                    "avg_price": str(position.avg_price),
-                    "market_price": str(position.market_price),
-                    "market_value": format_money(position.market_value),
-                    "unrealized_pnl": format_money(position.unrealized_pnl),
+                    "Instrument": position.instrument_id,
+                    "Quantity": str(position.quantity),
+                    "Avg price": str(position.avg_price),
+                    "Market price": str(position.market_price),
+                    "Market value": format_money(position.market_value),
+                    "Unrealized P&L": format_money(position.unrealized_pnl),
                 }
                 for position in snapshot.positions
             ]
         )
         st.dataframe(positions_df, hide_index=True)
     else:
-        st.info("Nenhuma posição aberta nesta conta.")
+        st.info("No open positions in this account.")
 
-    st.markdown("**Ordens**")
+    st.markdown("**Orders (ordens)**")
     if snapshot.orders:
         st.dataframe(orders_frame(snapshot.orders), hide_index=True)
     else:
-        st.info("Nenhuma ordem registrada nesta conta.")
+        st.info("No orders recorded in this account.")
 
-    st.markdown("**Operações encerradas**")
+    st.markdown("**Closed trades (operações encerradas)**")
     if snapshot.trades:
         st.dataframe(trades_frame(snapshot.trades), hide_index=True)
     else:
-        st.info("Nenhuma operação encerrada nesta conta.")
+        st.info("No closed trades in this account.")
 
 
 def _render_strategy_result(selected_account_id: str) -> None:
@@ -207,41 +236,41 @@ def _render_strategy_result(selected_account_id: str) -> None:
         st.dataframe(orders_frame(orders), hide_index=True)
     else:
         st.info(
-            "Nenhuma ordem criada: a estratégia não gerou novo sinal (HOLD), a "
-            "barra já havia sido avaliada (cursor) ou o sinal foi filtrado pelos "
-            "controles de risco."
+            "No orders created: the strategy did not generate a new signal "
+            "(HOLD), the bar was already evaluated (cursor), or the signal was "
+            "filtered by the risk controls."
         )
 
 
 def _render_review_packet(packet: ReviewPacket) -> None:
     rows = [
         {
-            "Tipo": _KIND_LABELS.get(observation.kind, observation.kind.value),
-            "Código": observation.code,
-            "Título": observation.title,
-            "Detalhe": observation.detail,
+            "Kind": _KIND_LABELS.get(observation.kind, observation.kind.value),
+            "Code": observation.code,
+            "Title": observation.title,
+            "Detail": observation.detail,
         }
         for observation in packet.observations
     ]
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True)
     else:
-        st.info("Nenhuma observação pedagógica foi gerada para esta carteira.")
+        st.info("No pedagogical observations were generated for this portfolio.")
     st.info(
-        "Este pacote de revisão fica disponível na página Mentor, onde você pode "
-        "gerar uma revisão completa e conversar sobre os resultados. Conteúdo "
-        "educacional, não é recomendação de investimento."
+        "This review packet is available on the Mentor page, where you can "
+        "generate a full review and chat about the results. Educational "
+        "content — not investment advice (não é recomendação de investimento)."
     )
 
 
 def main() -> None:
     services = _get_services()
-    st.title("Paper Trading")
+    st.title("Paper Trading (Simulação)")
     st.write(
-        "Simule contas, ordens e estratégias com dados de mercado reais e "
-        "persistência local. Nenhuma ordem real é executada: todas as ordens "
-        "são simuladas contra a última cotação do provedor, com custos "
-        "explícitos do modelo configurado."
+        "Simulate accounts, orders and strategies with real market data and "
+        "local persistence. No real order is executed: all orders are "
+        "simulated against the latest provider quote (cotação), with explicit "
+        "costs from the configured model."
     )
 
     flashes = st.session_state.pop(_FLASH_KEY, None)
@@ -259,16 +288,18 @@ def main() -> None:
             else:
                 st.success(message)
 
-    st.subheader("Contas")
+    st.subheader("Accounts (Contas)")
     accounts = services.paper_repository.list_accounts()
     if accounts:
         st.dataframe(pd.DataFrame(_account_rows(accounts)), hide_index=True)
     else:
-        st.info("Nenhuma conta cadastrada ainda. Crie uma conta abaixo para começar.")
+        st.info("No accounts yet. Create one below to get started.")
 
-    name = st.text_input("Nome da conta", value="Minha conta", key="pt_account_name")
+    name = st.text_input(
+        "Account name", value="My account", key="pt_account_name"
+    )
     instrument_id = st.text_input(
-        "Instrumento da conta",
+        "Account instrument",
         value="B3:PETR4",
         help=_INSTRUMENT_HELP,
         key="pt_new_instrument",
@@ -277,7 +308,7 @@ def main() -> None:
     with col_cash:
         initial_cash = float(
             st.number_input(
-                "Capital inicial",
+                "Initial cash (caixa)",
                 min_value=0.01,
                 value=1000.0,
                 step=100.0,
@@ -287,38 +318,38 @@ def main() -> None:
         )
     with col_currency:
         currency = st.selectbox(
-            "Moeda da conta",
+            "Account currency",
             options=list(_CURRENCIES),
             index=0,
             key="pt_new_currency",
         )
     st.caption(
-        "A moeda da conta deve ser a moeda de cotação do instrumento; "
-        "uma conta = um instrumento."
+        "The account currency must be the instrument's quote currency "
+        "(moeda de cotação); one account = one instrument."
     )
-    if st.button("Criar conta", key="pt_create_account"):
+    if st.button("Create account", key="pt_create_account"):
         try:
             if not name.strip():
-                raise ValueError("informe um nome para a conta")
+                raise ValueError("enter an account name")
             if not instrument_id.strip():
-                raise ValueError("informe o identificador do instrumento")
+                raise ValueError("enter the instrument identifier")
             created = _build_service(services).create_account(
                 name.strip(),
                 instrument_id.strip(),
                 Money(Decimal(str(initial_cash)), currency),
             )
         except _HANDLED_ERRORS as exc:
-            st.error(f"Não foi possível criar a conta: {exc}")
+            st.error(f"Could not create the account: {exc}")
         else:
             _push_flash(
                 "success",
-                f"Conta “{created.name}” criada para {created.instrument_id} "
+                f"Account “{created.name}” created for {created.instrument_id} "
                 f"({created.base_currency}).",
             )
             st.rerun()
 
     if not accounts:
-        st.info("Nenhuma conta cadastrada. Crie uma conta acima para começar.")
+        st.info("No accounts registered. Create an account above to get started.")
         return
 
     base_labels = [
@@ -337,18 +368,18 @@ def main() -> None:
             label = f"{base_label} [{account.id}]"
         account_options[label] = account
     selected_label = st.selectbox(
-        "Conta", options=list(account_options), key="pt_account"
+        "Account", options=list(account_options), key="pt_account"
     )
     selected_account = account_options[selected_label]
     service = _build_service(services)
 
-    st.subheader("Cotações e posições")
-    if st.button("Atualizar cotação", key="pt_refresh_quote"):
+    st.subheader("Quotes and positions (Cotações e posições)")
+    if st.button("Refresh quote", key="pt_refresh_quote"):
         try:
             snapshot = service.snapshot(selected_account.id)
         except _HANDLED_ERRORS as exc:
             st.session_state.pop(_SNAPSHOT_KEY, None)
-            st.error(f"Não foi possível obter a cotação: {exc}")
+            st.error(f"Could not fetch the quote: {exc}")
         else:
             st.session_state[_SNAPSHOT_KEY] = snapshot
     stored_snapshot = st.session_state.get(_SNAPSHOT_KEY)
@@ -359,24 +390,26 @@ def main() -> None:
         _render_snapshot(stored_snapshot)
     else:
         st.info(
-            "Clique em “Atualizar cotação” para consultar a última cotação e o "
-            "snapshot da carteira (caixa, patrimônio, posições, ordens e operações)."
+            "Click “Refresh quote” to fetch the latest quote and the portfolio "
+            "snapshot (cash / caixa, equity / patrimônio, positions, orders and "
+            "trades)."
         )
 
-    st.subheader("Ordens manuais")
+    st.subheader("Manual orders (Ordens manuais)")
     st.caption(
-        "Simulação: ordens são executadas ao último preço disponível, mesmo "
-        "fora do horário de negociação da bolsa (veja a proveniência da cotação)."
+        "Simulation: orders are executed at the latest available price, even "
+        "outside the exchange trading session (see the quote provenance / "
+        "proveniência)."
     )
     col_side, col_qty, col_type = st.columns(3)
     with col_side:
         side_label = st.selectbox(
-            "Lado", options=list(_SIDES), index=0, key="pt_order_side"
+            "Side", options=list(_SIDES), index=0, key="pt_order_side"
         )
     with col_qty:
         quantity = float(
             st.number_input(
-                "Quantidade",
+                "Quantity",
                 min_value=0.00000001,
                 value=1.0,
                 step=1.0,
@@ -386,7 +419,7 @@ def main() -> None:
         )
     with col_type:
         order_type_label = st.selectbox(
-            "Tipo de ordem",
+            "Order type",
             options=list(_ORDER_TYPES),
             index=0,
             key="pt_order_type",
@@ -396,7 +429,7 @@ def main() -> None:
     if order_type is OrderType.LIMIT:
         limit_price = float(
             st.number_input(
-                "Preço limite",
+                "Limit price",
                 min_value=0.00000001,
                 value=10.0,
                 step=0.01,
@@ -404,7 +437,7 @@ def main() -> None:
                 key="pt_limit_price",
             )
         )
-    if st.button("Enviar ordem", key="pt_submit_order"):
+    if st.button("Send order", key="pt_submit_order"):
         limit_value = (
             Decimal(str(limit_price))
             if order_type is OrderType.LIMIT and limit_price is not None
@@ -419,14 +452,14 @@ def main() -> None:
                 limit_price=limit_value,
             )
         except _HANDLED_ERRORS as exc:
-            st.error(f"Não foi possível enviar a ordem: {exc}")
+            st.error(f"Could not submit the order: {exc}")
         else:
             # Persisted state changed; drop the cached snapshot so the stale
             # portfolio is not shown until the user refreshes the quote.
             st.session_state.pop(_SNAPSHOT_KEY, None)
             _report_order_result(order)
 
-    st.subheader("Ordens abertas")
+    st.subheader("Open orders (Ordens abertas)")
     pending_orders = [
         order
         for order in services.paper_repository.list_orders(selected_account.id)
@@ -435,35 +468,36 @@ def main() -> None:
     if pending_orders:
         st.dataframe(orders_frame(pending_orders), hide_index=True)
     else:
-        st.info("Nenhuma ordem aberta (pendente) nesta conta.")
+        st.info("No open (pending) orders in this account.")
 
-    if st.button("Processar ordens abertas", key="pt_process_open"):
+    if st.button("Process open orders", key="pt_process_open"):
         try:
             touched = service.process_open_orders(selected_account.id)
         except _HANDLED_ERRORS as exc:
-            st.error(f"Não foi possível processar as ordens abertas: {exc}")
+            st.error(f"Could not process open orders: {exc}")
         else:
             filled = [o for o in touched if o.status is OrderStatus.FILLED]
             rejected = [o for o in touched if o.status is OrderStatus.REJECTED]
             if not touched:
                 _push_flash(
                     "info",
-                    "Nenhuma ordem pendente foi executável na cotação atual.",
+                    "No pending order could be executed at the current quote.",
                 )
             else:
                 if filled:
                     _push_flash(
                         "success",
-                        f"{len(filled)} ordem(ns) executada(s) na cotação atual.",
+                        f"{len(filled)} order(s) executed at the current quote.",
                     )
                 if rejected:
                     details = "; ".join(
-                        f"{o.order_id[:8]}: {o.reason or 'sem motivo'}"
+                        f"{o.order_id[:8]}: "
+                        f"{_reason_text(o.reason) if o.reason else 'no reason'}"
                         for o in rejected
                     )
                     _push_flash(
                         "error",
-                        f"{len(rejected)} ordem(ns) rejeitada(s): {details}.",
+                        f"{len(rejected)} order(s) rejected: {details}.",
                     )
             st.session_state.pop(_SNAPSHOT_KEY, None)
             st.rerun()
@@ -471,27 +505,27 @@ def main() -> None:
     for pending in pending_orders:
         cols = st.columns([4, 1, 1, 1, 1])
         cols[0].write(
-            f"Ordem {pending.order_id[:8]} — "
+            f"Order {pending.order_id[:8]} — "
             f"{_SIDE_LABELS.get(pending.side, pending.side.value)} "
-            f"{pending.quantity} @ limite {pending.limit_price}"
+            f"{pending.quantity} @ limit {pending.limit_price}"
         )
-        if cols[4].button("Cancelar", key=f"pt_cancel_{pending.order_id}"):
+        if cols[4].button("Cancel", key=f"pt_cancel_{pending.order_id}"):
             try:
                 service.cancel_order(selected_account.id, pending.order_id)
             except _HANDLED_ERRORS as exc:
-                st.error(f"Não foi possível cancelar a ordem: {exc}")
+                st.error(f"Could not cancel the order: {exc}")
             else:
-                _push_flash("success", f"Ordem {pending.order_id[:8]} cancelada.")
+                _push_flash("success", f"Order {pending.order_id[:8]} cancelled.")
                 st.session_state.pop(_SNAPSHOT_KEY, None)
                 st.rerun()
 
-    st.subheader("Estratégia")
+    st.subheader("Strategy (Estratégia)")
     strategy_infos = list_strategies()
     strategy_labels = {
         f"{info.title_pt} ({info.name})": info for info in strategy_infos
     }
     selected_strategy_label = st.selectbox(
-        "Estratégia",
+        "Strategy",
         options=list(strategy_labels),
         index=0,
         key="pt_strategy",
@@ -499,15 +533,15 @@ def main() -> None:
     selected_strategy = strategy_labels[selected_strategy_label]
     st.caption(selected_strategy.description_pt)
     params_text = st.text_area(
-        "Parâmetros (JSON)",
+        "Parameters (JSON)",
         value="{}",
         key="pt_strategy_params",
-        help='Objeto JSON com os parâmetros da estratégia; use "{}" para os padrões.',
+        help='JSON object with the strategy parameters; use "{}" for defaults.',
     )
     col_rule, col_size = st.columns(2)
     with col_rule:
         sizing_rule_label = st.selectbox(
-            "Regra de dimensionamento",
+            "Sizing rule",
             options=list(_SIZING_RULES),
             index=0,
             key="pt_sizing_rule",
@@ -515,7 +549,7 @@ def main() -> None:
     with col_size:
         sizing_value = float(
             st.number_input(
-                "Valor de dimensionamento",
+                "Sizing value",
                 min_value=0.0001,
                 value=0.95,
                 step=0.05,
@@ -527,7 +561,7 @@ def main() -> None:
     with col_weight:
         max_position_weight = float(
             st.number_input(
-                "Peso máximo da posição (0 = desativado)",
+                "Max position weight (peso máximo; 0 = disabled)",
                 min_value=0.0,
                 max_value=1.0,
                 value=0.0,
@@ -539,7 +573,7 @@ def main() -> None:
     with col_dd:
         max_drawdown = float(
             st.number_input(
-                "Drawdown máximo (0 = desativado)",
+                "Max drawdown (queda máxima; 0 = disabled)",
                 min_value=0.0,
                 max_value=1.0,
                 value=0.0,
@@ -550,20 +584,20 @@ def main() -> None:
         )
     with col_short:
         allow_short = st.checkbox(
-            "Permitir venda a descoberto (short)",
+            "Allow short selling (venda a descoberto, short)",
             value=False,
             key="pt_allow_short",
         )
 
-    if st.button("Avaliar agora", key="pt_evaluate_strategy"):
+    if st.button("Evaluate now", key="pt_evaluate_strategy"):
         st.session_state.pop(_STRATEGY_RESULT_KEY, None)
         try:
             parsed = json.loads(params_text) if params_text.strip() else {}
         except json.JSONDecodeError as exc:
-            st.error(f"Parâmetros JSON inválidos: {exc}")
+            st.error(f"Invalid JSON parameters: {exc}")
         else:
             if not isinstance(parsed, dict):
-                st.error("Os parâmetros devem ser um objeto JSON (dicionário).")
+                st.error("Parameters must be a JSON object (dictionary).")
             else:
                 try:
                     risk = RiskConfig(
@@ -588,7 +622,7 @@ def main() -> None:
                         risk=risk,
                     )
                 except _HANDLED_ERRORS as exc:
-                    st.error(f"Não foi possível avaliar a estratégia: {exc}")
+                    st.error(f"Could not evaluate the strategy: {exc}")
                 else:
                     st.session_state[_STRATEGY_RESULT_KEY] = {
                         "account_id": selected_account.id,
@@ -599,7 +633,7 @@ def main() -> None:
 
     st.subheader("Mentor")
     if st.button(
-        "Revisar minha carteira com o mentor", key="pt_mentor_review"
+        "Review my portfolio with the mentor", key="pt_mentor_review"
     ):
         try:
             review_snapshot = service.snapshot(selected_account.id)
@@ -607,8 +641,8 @@ def main() -> None:
             st.session_state.pop(_REVIEW_KEY, None)
             st.session_state.pop(_REVIEW_QUOTE_KEY, None)
             st.error(
-                "Não foi possível obter o snapshot atual da carteira para a "
-                f"revisão: {exc}"
+                "Could not fetch the current portfolio snapshot for review: "
+                f"{exc}"
             )
         else:
             try:
@@ -616,7 +650,7 @@ def main() -> None:
             except _HANDLED_ERRORS as exc:
                 st.session_state.pop(_REVIEW_KEY, None)
                 st.session_state.pop(_REVIEW_QUOTE_KEY, None)
-                st.error(f"Não foi possível gerar a revisão da carteira: {exc}")
+                st.error(f"Could not generate the portfolio review: {exc}")
             else:
                 st.session_state[_SNAPSHOT_KEY] = review_snapshot
                 st.session_state[_REVIEW_KEY] = review_packet
@@ -633,17 +667,18 @@ def main() -> None:
                 review_quote.delay_status, review_quote.delay_status.value
             )
             st.markdown(
-                f"**Snapshot analisado:** {review_quote.price:.2f} "
+                f"**Analyzed snapshot:** {review_quote.price:.2f} "
                 f"{selected_account.base_currency} | "
-                f"**Provedor:** {review_quote.provider_id} | "
-                f"**Horário (UTC):** {review_quote.timestamp.isoformat()} | "
-                f"**Atraso:** {delay_label}"
+                f"**Provider:** {review_quote.provider_id} | "
+                f"**Timestamp (UTC):** {review_quote.timestamp.isoformat()} | "
+                f"**Delay:** {delay_label}"
             )
         _render_review_packet(stored_packet)
     else:
         st.caption(
-            "Gere uma revisão pedagógica determinística do snapshot atual da "
-            "carteira. O pacote completo fica disponível na página Mentor."
+            "Generate a deterministic pedagogical review of the current "
+            "portfolio snapshot. The full packet is available on the Mentor "
+            "page."
         )
 
 

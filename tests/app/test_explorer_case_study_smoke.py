@@ -79,7 +79,7 @@ def test_landing_page_renders_without_error():
 def test_explorer_button_unknown_namespace_shows_error():
     at = AppTest.from_file(str(PAGES / "1_Explorer.py"), default_timeout=15).run()
     _text_input(at, "explorer_instrument").set_value("UNKNOWN:FOO")
-    _button(at, "Buscar dados").click().run()
+    _button(at, "Fetch data").click().run()
     assert not at.exception
     assert len(at.error) >= 1
     assert "last_explorer_series" not in at.session_state
@@ -88,7 +88,7 @@ def test_explorer_button_unknown_namespace_shows_error():
 def test_case_study_button_unknown_namespace_shows_error():
     at = AppTest.from_file(str(PAGES / "2_Case_Study.py"), default_timeout=15).run()
     _text_input(at, "case_study_instrument").set_value("UNKNOWN:FOO")
-    _button(at, "Calcular estudo de caso").click().run()
+    _button(at, "Run case study").click().run()
     assert not at.exception
     assert len(at.error) >= 1
     assert "last_case_study" not in at.session_state
@@ -186,14 +186,14 @@ def test_case_study_rerun_renders_stored_result_without_fetch(monkeypatch):
     assert "nota metodológica de teste" in text
     headers = [subheader.value for subheader in at.subheader]
     for expected in (
-        "Resumo",
-        "Dividendos",
-        "Splits",
-        "Conversões de câmbio",
-        "Comparação com benchmark",
-        "Custos",
-        "Notas metodológicas",
-        "Proveniência dos dados",
+        "Summary (Resumo)",
+        "Dividends (Dividendos)",
+        "Splits (Desdobramentos)",
+        "FX conversions (Conversões de câmbio)",
+        "Benchmark comparison (Comparação com benchmark)",
+        "Costs (Custos)",
+        "Methodology notes (Notas metodológicas)",
+        "Data provenance (Proveniência dos dados)",
     ):
         assert expected in headers
     assert len(at.dataframe) == 2
@@ -269,7 +269,7 @@ def test_explorer_fetches_venue_local_date_window_for_xhkg(monkeypatch):
     _text_input(at, "explorer_instrument").set_value("XHKG:0700")
     next(w for w in at.date_input if w.key == "explorer_start").set_value(date(2024, 1, 2))
     next(w for w in at.date_input if w.key == "explorer_end").set_value(date(2024, 1, 2))
-    _button(at, "Buscar dados").click().run()
+    _button(at, "Fetch data").click().run()
     assert not at.exception
     assert captured == [
         (
@@ -287,7 +287,7 @@ def test_explorer_rerun_renders_stored_series_without_fetch(monkeypatch):
     at.run()
     assert not at.exception
     headers = [subheader.value for subheader in at.subheader]
-    assert "Proveniência dos dados" in headers
-    assert "Barras" in headers
+    assert "Data provenance (Proveniência dos dados)" in headers
+    assert "Bars (Barras)" in headers
     assert len(at.dataframe) >= 2
     assert at.session_state["last_explorer_series"] is series

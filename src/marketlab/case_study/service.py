@@ -408,19 +408,19 @@ def run_case_study(
     benchmark: BenchmarkResult | None = None
     benchmark_notes: list[str] = []
     if request.benchmark_series_id is None:
-        benchmark_notes.append("Benchmark não solicitado (benchmark_series_id=None).")
+        benchmark_notes.append("Benchmark not requested (benchmark_series_id=None).")
     elif macro is None:
         benchmark_notes.append(
-            f"Benchmark '{request.benchmark_series_id}' não calculado: "
-            "provedor macro (macro) não informado."
+            f"Benchmark '{request.benchmark_series_id}' not calculated: "
+            "macro provider (provedor macro) not provided."
         )
     else:
         try:
             macro_series = macro.get_series(request.benchmark_series_id, entry_date, exit_date)
         except ProviderError as exc:
             benchmark_notes.append(
-                f"Benchmark '{request.benchmark_series_id}' indisponível: {exc}; "
-                "benchmark não calculado."
+                f"Benchmark '{request.benchmark_series_id}' unavailable: {exc}; "
+                "benchmark not calculated."
             )
         else:
             provenance.append(macro_series.provenance)
@@ -434,9 +434,9 @@ def run_case_study(
             )
             if not points:
                 benchmark_notes.append(
-                    f"Benchmark '{request.benchmark_series_id}' sem observações no intervalo "
-                    f"[{entry_date.isoformat()}, {exit_date.isoformat()}]; "
-                    "benchmark não calculado."
+                    f"Benchmark '{request.benchmark_series_id}' has no observations in the "
+                    f"interval [{entry_date.isoformat()}, {exit_date.isoformat()}]; "
+                    "benchmark not calculated."
                 )
             else:
                 growth = math.prod(1.0 + float(point.value) / 100.0 for point in points)
@@ -449,10 +449,10 @@ def run_case_study(
                     total_return=float(growth - 1.0),
                 )
                 benchmark_notes.append(
-                    f"Benchmark '{benchmark.series_id}' ({benchmark.name}): retorno total "
-                    "composto pela capitalização diária dos valores percentuais "
-                    "(produto de (1 + valor/100)) dos "
-                    f"{benchmark.observations} pontos em "
+                    f"Benchmark '{benchmark.series_id}' ({benchmark.name}): total return "
+                    "compounded from the daily capitalization of the percentage values "
+                    "(product of (1 + value/100)) of the "
+                    f"{benchmark.observations} points in "
                     f"[{entry_date.isoformat()}, {exit_date.isoformat()}]."
                 )
 
@@ -460,62 +460,64 @@ def run_case_study(
     corporate_action_notes: list[str] = []
     if corporate_actions_unavailable:
         corporate_action_notes.append(
-            "Proventos e desdobramentos indisponíveis no provedor para este intervalo "
-            "(suporte a eventos corporativos ausente ou consulta sem resposta); o "
-            "resultado é retorno apenas de preço (price-return only): dividendos e "
-            "splits podem estar ausentes do cálculo."
+            "Corporate actions (proventos e desdobramentos) unavailable from the provider "
+            "for this interval (corporate-action support absent or query returned no "
+            "response); the result is price-return only (retorno apenas de preço): "
+            "dividends (dividendos) and splits (desdobramentos) may be missing from the "
+            "calculation."
         )
 
     notes = [
         (
-            "Regras de entrada/saída: entrada no fechamento da primeira barra D1 do intervalo "
-            f"({entry_date.isoformat()}) e saída no fechamento da última barra D1 "
-            f"({exit_date.isoformat()}); entry_price e exit_price são os preços de execução "
-            "(fechamento ajustado por slippage de compra e de venda, respectivamente). Datas "
-            "do pedido interpretadas como datas locais da praça."
+            "Entry/exit rules: entry at the close of the first D1 bar in the interval "
+            f"({entry_date.isoformat()}) and exit at the close of the last D1 bar "
+            f"({exit_date.isoformat()}); entry_price and exit_price are the execution prices "
+            "(close adjusted by buy and sell slippage, respectively). Request dates are "
+            "interpreted as venue-local calendar dates (datas locais da praça)."
         ),
         (
-            "Unidades fracionárias são permitidas, arredondadas para baixo em 8 casas decimais: "
-            "unidades = (valor investido em moeda de cotação − custos de entrada) ÷ preço de "
-            "compra com slippage."
+            "Fractional units are allowed, rounded down to 8 decimal places: "
+            "units = (amount invested in quote currency − entry costs) ÷ entry price with "
+            "slippage."
         ),
         (
-            "Dividendos com entry_date < ex_date <= exit_date são creditados em caixa e não "
-            "reinvestidos; splits no mesmo intervalo multiplicam as unidades e são processados "
-            "antes de dividendos na mesma ex-date."
+            "Dividends (dividendos) with entry_date < ex_date <= exit_date are credited to "
+            "cash and not reinvested; splits (desdobramentos) in the same interval multiply "
+            "the units and are processed before dividends on the same ex-date."
         ),
         (
-            "Conversões de câmbio usam as taxas registradas em fx_conversions com fonte e "
-            "timestamp (as_of); taxas inversas são derivadas da taxa reversa disponível "
-            "(fonte com sufixo _inverse, arredondada a 8 casas). O valor investido é convertido "
-            "para a moeda de relatório na data de entrada e o valor final na data de saída."
+            "FX conversions use the rates recorded in fx_conversions with source and "
+            "timestamp (as_of); inverse rates are derived from the available reverse rate "
+            "(source with suffix _inverse, rounded to 8 decimal places). The invested amount "
+            "is converted to the reporting currency on the entry date and the final value on "
+            "the exit date."
         ),
         (
-            f"Custos: modelo '{model.model_id}'"
-            + (" (modelo default/fallback)" if resolved.is_default else "")
-            + f", fonte '{model.source}', vigente desde {model.effective_date.isoformat()}; "
-            f"comissão fixa {model.commission_fixed}, comissão {model.commission_bps} bps, "
-            f"taxas de bolsa {model.exchange_fee_bps} bps, slippage {model.slippage_bps} bps. "
-            f"Custos explícitos (costs) reportados na moeda de cotação ({quote})"
+            f"Costs (custos): model '{model.model_id}'"
+            + (" (default/fallback model)" if resolved.is_default else "")
+            + f", source '{model.source}', effective since {model.effective_date.isoformat()}; "
+            f"fixed commission {model.commission_fixed}, commission {model.commission_bps} bps, "
+            f"exchange fees {model.exchange_fee_bps} bps, slippage {model.slippage_bps} bps. "
+            f"Explicit costs (costs) reported in the quote currency ({quote})"
             + (
-                f", diferente da moeda de relatório ({report_ccy})."
+                f", different from the reporting currency ({report_ccy})."
                 if quote != report_ccy
-                else f", igual à moeda de relatório ({report_ccy})."
+                else f", same as the reporting currency ({report_ccy})."
             )
         ),
         (
-            "Drawdown máximo calculado sobre série mark-to-market nativa (unidades ajustadas "
-            "por splits × fechamento + dividendos acumulados − custos de entrada) nas barras "
-            "D1 do período, sem ajuste cambial; aproximação que não inclui custos de saída "
-            "nem reinvestimento."
+            "Maximum drawdown calculated over the native mark-to-market series (units "
+            "adjusted for splits × close + accumulated dividends − entry costs) on the D1 "
+            "bars of the period, without FX adjustment; an approximation that excludes exit "
+            "costs and reinvestment."
         ),
         *benchmark_notes,
         *corporate_action_notes,
         (
-            "Limitações: não considera impostos nem retenção na fonte (sem taxes/withholding); "
-            "apenas aporte único (lump-sum); sem dados intradiários (no intraday); datas de "
-            "eventos corporativos simplificadas (ex-date); desempenho passado não garante "
-            "resultados futuros."
+            "Limitations: does not consider taxes (impostos) or withholding (retenção na "
+            "fonte); lump-sum only (aporte único); no intraday data (sem dados intradiários); "
+            "simplified corporate-action dates (ex-date); past performance does not guarantee "
+            "future results."
         ),
     ]
 

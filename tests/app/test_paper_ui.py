@@ -288,7 +288,7 @@ def test_paper_page_empty_state_sections_and_create_form(tmp_path, monkeypatch):
     at = AppTest.from_file(str(PAGE), default_timeout=15).run()
     assert not at.exception
     headers = [subheader.value for subheader in at.subheader]
-    assert "Contas" in headers
+    assert "Accounts (Contas)" in headers
     name = next(w for w in at.text_input if w.key == "pt_account_name")
     instrument = next(w for w in at.text_input if w.key == "pt_new_instrument")
     assert instrument.value == "B3:PETR4"
@@ -300,12 +300,13 @@ def test_paper_page_empty_state_sections_and_create_form(tmp_path, monkeypatch):
     assert currency.options == ["BRL", "USD", "USDT"]
     assert name.label
     labels = [button.label for button in at.button]
-    assert "Criar conta" in labels
+    assert "Create account" in labels
     assert any(
-        "moeda de cotação do instrumento" in str(caption.value)
+        "quote currency" in str(caption.value)
+        and "moeda de cotação" in str(caption.value)
         for caption in at.caption
     )
-    assert any("Nenhuma conta" in info.value for info in at.info)
+    assert any("No accounts" in info.value for info in at.info)
 
 
 def test_paper_page_renders_stored_snapshot_without_network(tmp_path, monkeypatch):
@@ -321,18 +322,18 @@ def test_paper_page_renders_stored_snapshot_without_network(tmp_path, monkeypatc
     assert account_select.options == ["Conta Teste — B3:PETR4 (BRL)"]
     headers = [subheader.value for subheader in at.subheader]
     for expected in (
-        "Contas",
-        "Cotações e posições",
-        "Ordens manuais",
-        "Ordens abertas",
-        "Estratégia",
+        "Accounts (Contas)",
+        "Quotes and positions (Cotações e posições)",
+        "Manual orders (Ordens manuais)",
+        "Open orders (Ordens abertas)",
+        "Strategy (Estratégia)",
         "Mentor",
     ):
         assert expected in headers
     text = " ".join(markdown.value for markdown in at.markdown)
     assert "12.50 BRL" in text
     assert "yahoo" in text
-    assert "fim de dia" in text
+    assert "end of day" in text
     # positions + orders + trades tables rendered from the stored snapshot
     assert len(at.dataframe) >= 4
     # the snapshot is display-only; render never persists or creates orders
@@ -354,7 +355,7 @@ def test_paper_page_mentor_review_fetches_fresh_snapshot_and_shows_quote(
     at.run()
     assert not at.exception
     button = next(
-        b for b in at.button if b.label == "Revisar minha carteira com o mentor"
+        b for b in at.button if b.label == "Review my portfolio with the mentor"
     )
     at = button.click().run()
     assert not at.exception
@@ -374,7 +375,7 @@ def test_paper_page_mentor_review_fetches_fresh_snapshot_and_shows_quote(
     assert "fake" in text
     assert _TS2.isoformat() in text
     assert len(at.dataframe) >= 5
-    assert any("página Mentor" in info.value for info in at.info)
+    assert any("Mentor page" in info.value for info in at.info)
 
 
 def test_paper_page_mentor_review_error_when_snapshot_fails(tmp_path, monkeypatch):
@@ -388,12 +389,12 @@ def test_paper_page_mentor_review_error_when_snapshot_fails(tmp_path, monkeypatc
     monkeypatch.setattr(ProviderRouter, "get_instrument", _fail)
     at = AppTest.from_file(str(PAGE), default_timeout=15).run()
     button = next(
-        b for b in at.button if b.label == "Revisar minha carteira com o mentor"
+        b for b in at.button if b.label == "Review my portfolio with the mentor"
     )
     at = button.click().run()
     assert not at.exception
     assert len(at.error) >= 1
-    assert any("snapshot atual" in error.value for error in at.error)
+    assert any("current portfolio snapshot" in error.value for error in at.error)
     assert "last_review_packet" not in at.session_state
 
 
@@ -470,7 +471,7 @@ def test_paper_page_process_open_orders_reruns_and_clears_stale_snapshot(
     # handler reruns with a fresh pending list and clears the stale snapshot
     assert "last_paper_snapshot" not in at.session_state
     assert not any(b.key == "pt_cancel_pending-open" for b in at.button)
-    assert any("executada" in success.value for success in at.success)
+    assert any("executed" in success.value for success in at.success)
 
 
 def test_paper_page_process_open_orders_shows_info_when_nothing_executes(
@@ -500,7 +501,7 @@ def test_paper_page_process_open_orders_shows_info_when_nothing_executes(
     at = process.click().run()
     assert not at.exception
     assert repository.list_orders(account.id)[0].status is OrderStatus.PENDING
-    assert any("Nenhuma ordem pendente" in info.value for info in at.info)
+    assert any("No pending order" in info.value for info in at.info)
     assert any(b.key == "pt_cancel_pending-far" for b in at.button)
 
 
@@ -514,11 +515,11 @@ def test_paper_page_strategy_invalid_json_shows_error_without_network(
     assert not at.exception
     params = next(w for w in at.text_area if w.key == "pt_strategy_params")
     params.set_value("[]")
-    button = next(b for b in at.button if b.label == "Avaliar agora")
+    button = next(b for b in at.button if b.label == "Evaluate now")
     button.click().run()
     assert not at.exception
     assert len(at.error) >= 1
-    assert any("objeto JSON" in error.value for error in at.error)
+    assert any("JSON object" in error.value for error in at.error)
 
 
 def test_paper_page_cancel_pending_order_updates_repository(tmp_path, monkeypatch):

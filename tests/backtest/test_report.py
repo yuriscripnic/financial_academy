@@ -54,7 +54,13 @@ def test_metrics_benchmark_and_notes():
     assert rep2.benchmark.total_return == pytest.approx(0.05)
     assert rep2.benchmark.final_value == Money(Decimal("1050"), "BRL")
     notes = " ".join(rep.methodology_notes).lower()
-    assert "look-ahead" in notes and "sobreviv" in notes and "default" in notes and "m" in notes
+    assert (
+        "look-ahead" in notes
+        and "survivorship" in notes
+        and "sobrevivência" in notes
+        and "default" in notes
+        and "m" in notes
+    )
 
 
 # --- Additional report coverage -------------------------------------------
@@ -197,7 +203,8 @@ def test_engine_run_reports_ratios_costs_provenance_and_non_default_notes():
     assert "default" not in " ".join(rep.methodology_notes).lower()
     notes = " ".join(rep.methodology_notes)
     assert "explicit_broker" in notes and "broker-sheet" in notes and "2024-01-01" in notes
-    assert "look-ahead" in notes.lower() and "sobreviv" in notes.lower()
+    assert "look-ahead" in notes.lower() and "survivorship" in notes.lower()
+    assert "sobrevivência" in notes.lower()
     assert rep.buy_and_hold.name == "Buy and hold (instrument)"
     assert rep.buy_and_hold.total_return == pytest.approx(17 / 11 - 1)
 
@@ -300,8 +307,8 @@ def test_corporate_actions_unavailable_adds_price_return_only_note():
     rep = build_backtest_report(res, corporate_actions_unavailable=True)
     joined = " ".join(rep.methodology_notes)
     assert "price-return only" in joined
-    assert "apenas de preço" in joined
-    assert "dividendos e splits" in joined.lower()
+    assert "retorno apenas de preço" in joined
+    assert "dividends (dividendos) and splits (desdobramentos)" in joined.lower()
 
 
 def test_periods_per_year_validation_and_frozen_models():

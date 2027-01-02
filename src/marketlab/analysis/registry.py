@@ -1,10 +1,11 @@
 """Documentation registry for the technical indicators.
 
-Each entry describes one indicator in Brazilian Portuguese: a human-readable
-title, the exact formula with parameters and units, the calculation
-limitations (warm-up, approximation, session assumptions) and the meaning of
-each parameter. This registry is the single source of truth for educational
-notes and UI labels; it does not compute anything.
+Each entry describes one indicator in English (with Brazilian Portuguese terms
+in parentheses where helpful): a human-readable title, the exact formula with
+parameters and units, the calculation limitations (warm-up, approximation,
+session assumptions) and the meaning of each parameter. This registry is the
+single source of truth for educational notes and UI labels; it does not compute
+anything.
 """
 
 from __future__ import annotations
@@ -27,60 +28,61 @@ class IndicatorInfo(BaseModel):
 INDICATORS: dict[str, IndicatorInfo] = {
     "sma": IndicatorInfo(
         name="sma",
-        title_pt="Média Móvel Simples (SMA)",
+        title_pt="Simple Moving Average — SMA (Média Móvel Simples)",
         formula=(
-            "SMA_t = (1/N) × Σ_{i=0}^{N-1} P_{t-i}, onde P é o preço de fechamento "
-            "e N = period (número de barras); unidade: mesma do preço."
+            "SMA_t = (1/N) × Σ_{i=0}^{N-1} P_{t-i}, where P is the closing price "
+            "and N = period (number of bars); unit: same as price."
         ),
         limitations=(
-            "Requer ao menos N barras; as N-1 primeiras barras ficam vazias (NaN). "
-            "Reage com atraso e sofre efeito de borda (a saída de uma barra antiga "
-            "pode mudar o valor). Média aritmética simples, sem pesos; é aproximação "
-            "em ponto flutuante e não constitui sinal de compra ou venda."
+            "Requires at least N bars; the first N-1 bars stay empty (NaN). "
+            "It reacts with a lag and suffers from the edge effect (an old bar "
+            "leaving the window can change the value). Simple arithmetic mean "
+            "without weights; it is a floating-point approximation and is not a "
+            "buy or sell signal."
         ),
         params={
-            "close": "Série de preços de fechamento (float).",
-            "period": "Número de barras da janela (inteiro >= 1).",
+            "close": "Closing price series (float).",
+            "period": "Number of bars in the window (integer >= 1).",
         },
     ),
     "ema": IndicatorInfo(
         name="ema",
-        title_pt="Média Móvel Exponencial (EMA)",
+        title_pt="Exponential Moving Average — EMA (Média Móvel Exponencial)",
         formula=(
-            "EMA_t = α × P_t + (1 - α) × EMA_{t-1}, com α = 2 / (N + 1), "
-            "N = period (barras) e EMA_0 = P_0 (semente no primeiro valor); "
-            "unidade: mesma do preço."
+            "EMA_t = α × P_t + (1 - α) × EMA_{t-1}, with α = 2 / (N + 1), "
+            "N = period (bars) and EMA_0 = P_0 (seed at the first value); "
+            "unit: same as price."
         ),
         limitations=(
-            "A semente é o primeiro preço, portanto não há barras vazias e os "
-            "primeiros valores dependem do início da série, diferindo de "
-            "implementações que usam SMA como semente. Suavização exponencial "
-            "com aproximação em ponto flutuante; reage com atraso ao preço."
+            "The seed is the first price, so there are no empty bars and the "
+            "first values depend on the start of the series, differing from "
+            "implementations that use an SMA as seed. Exponential smoothing "
+            "with floating-point approximation; it reacts with a lag to price."
         ),
         params={
-            "close": "Série de preços de fechamento (float).",
-            "period": "Número de barras do span (inteiro >= 1; α = 2/(N+1)).",
+            "close": "Closing price series (float).",
+            "period": "Number of bars in the span (integer >= 1; α = 2/(N+1)).",
         },
     ),
     "rsi": IndicatorInfo(
         name="rsi",
-        title_pt="Índice de Força Relativa (RSI)",
+        title_pt="Relative Strength Index — RSI (Índice de Força Relativa)",
         formula=(
             "RSI_t = 100 - 100 / (1 + RS_t), RS_t = GA_t / PA_t; "
-            "GA_t = [(N-1)×GA_{t-1} + max(Δ_t, 0)] / N e "
-            "PA_t = [(N-1)×PA_{t-1} + max(-Δ_t, 0)] / N (suavização de Wilder), "
-            "Δ_t = P_t - P_{t-1}; semente em t=N com médias simples de Δ_1..Δ_N; "
-            "unidade: índice adimensional de 0 a 100."
+            "GA_t = [(N-1)×GA_{t-1} + max(Δ_t, 0)] / N and "
+            "PA_t = [(N-1)×PA_{t-1} + max(-Δ_t, 0)] / N (Wilder smoothing), "
+            "Δ_t = P_t - P_{t-1}; seed at t=N with simple averages of Δ_1..Δ_N; "
+            "unit: dimensionless index from 0 to 100."
         ),
         limitations=(
-            "As N primeiras barras ficam vazias; o primeiro valor surge no índice N. "
-            "Se PA = 0, o RSI é 100 quando GA > 0 e 50 quando ambos são zero. "
-            "A suavização de Wilder (α = 1/N) difere do RSI de média simples e "
-            "períodos curtos geram mais ruído. Aproximação em ponto flutuante."
+            "The first N bars stay empty; the first value appears at index N. "
+            "If PA = 0, the RSI is 100 when GA > 0 and 50 when both are zero. "
+            "Wilder smoothing (α = 1/N) differs from the simple-average RSI and "
+            "short periods generate more noise. Floating-point approximation."
         ),
         params={
-            "close": "Série de preços de fechamento (float).",
-            "period": "Número de barras do lookback (inteiro >= 1; padrão 14).",
+            "close": "Closing price series (float).",
+            "period": "Number of bars in the lookback (integer >= 1; default 14).",
         },
     ),
     "macd": IndicatorInfo(
@@ -88,107 +90,107 @@ INDICATORS: dict[str, IndicatorInfo] = {
         title_pt="MACD (Moving Average Convergence Divergence)",
         formula=(
             "MACD_t = EMA(P_t, fast) - EMA(P_t, slow); "
-            "sinal_t = EMA(MACD_t, signal); histograma_t = MACD_t - sinal_t, "
-            "com spans em barras (padrão fast=12, slow=26, signal=9); "
-            "unidade: mesma do preço."
+            "signal_t = EMA(MACD_t, signal); histogram_t = MACD_t - signal_t, "
+            "with spans in bars (default fast=12, slow=26, signal=9); "
+            "unit: same as price."
         ),
         limitations=(
-            "Todas as EMAs usam adjust=False com semente no primeiro valor, logo "
-            "não há barras vazias e os primeiros valores diferem de bibliotecas "
-            "que fazem warm-up com SMA. Exige fast < slow. O sinal é defasado em "
-            "relação ao preço e o cálculo é aproximação em ponto flutuante."
+            "All EMAs use adjust=False with a seed at the first value, so there "
+            "are no empty bars and the first values differ from libraries that "
+            "warm up with an SMA. Requires fast < slow. The signal lags price "
+            "and the calculation is a floating-point approximation."
         ),
         params={
-            "close": "Série de preços de fechamento (float).",
-            "fast": "Span da EMA rápida em barras (inteiro >= 1, menor que slow; padrão 12).",
-            "slow": "Span da EMA lenta em barras (inteiro >= 1, maior que fast; padrão 26).",
-            "signal": "Span da EMA da linha MACD em barras (inteiro >= 1; padrão 9).",
+            "close": "Closing price series (float).",
+            "fast": "Fast EMA span in bars (integer >= 1, less than slow; default 12).",
+            "slow": "Slow EMA span in bars (integer >= 1, greater than fast; default 26).",
+            "signal": "EMA span of the MACD line in bars (integer >= 1; default 9).",
         },
     ),
     "bollinger": IndicatorInfo(
         name="bollinger",
-        title_pt="Bandas de Bollinger",
+        title_pt="Bollinger Bands (Bandas de Bollinger)",
         formula=(
-            "MB_t = SMA(P_t, period); σ_t = desvio-padrão populacional de P em "
-            "period barras (ddof=0); banda superior = MB_t + num_std × σ_t; "
-            "banda inferior = MB_t - num_std × σ_t; unidade: mesma do preço."
+            "MB_t = SMA(P_t, period); σ_t = population standard deviation of P "
+            "over period bars (ddof=0); upper band = MB_t + num_std × σ_t; "
+            "lower band = MB_t - num_std × σ_t; unit: same as price."
         ),
         limitations=(
-            "As period-1 primeiras barras ficam vazias. Usa desvio-padrão "
-            "populacional (ddof=0), diferente de ddof=1. As bandas se alargam com "
-            "a volatilidade e preços fora das bandas não são automaticamente sinal "
-            "de compra ou venda. Aproximação em ponto flutuante."
+            "The first period-1 bars stay empty. Uses population standard "
+            "deviation (ddof=0), different from ddof=1. The bands widen with "
+            "volatility and prices outside the bands are not automatically a "
+            "buy or sell signal. Floating-point approximation."
         ),
         params={
-            "close": "Série de preços de fechamento (float).",
-            "period": "Número de barras da janela (inteiro >= 1; padrão 20).",
-            "num_std": "Número de desvios-padrão das bandas (float > 0; padrão 2.0).",
+            "close": "Closing price series (float).",
+            "period": "Number of bars in the window (integer >= 1; default 20).",
+            "num_std": "Number of standard deviations for the bands (float > 0; default 2.0).",
         },
     ),
     "atr": IndicatorInfo(
         name="atr",
-        title_pt="Average True Range (ATR)",
+        title_pt="Average True Range — ATR",
         formula=(
-            "TR_t = max(H_t - L_t, |H_t - C_{t-1}|, |L_t - C_{t-1}|) para t >= 1 "
-            "(TR_0 = NaN); ATR_N = média de TR_1..TR_N; "
-            "ATR_t = [(N-1)×ATR_{t-1} + TR_t] / N; unidade: mesma do preço."
+            "TR_t = max(H_t - L_t, |H_t - C_{t-1}|, |L_t - C_{t-1}|) for t >= 1 "
+            "(TR_0 = NaN); ATR_N = average of TR_1..TR_N; "
+            "ATR_t = [(N-1)×ATR_{t-1} + TR_t] / N; unit: same as price."
         ),
         limitations=(
-            "A barra inicial é excluída, pois o true range precisa do fechamento "
-            "anterior; o primeiro ATR válido está no índice N e são necessárias "
-            "N+1 barras. Mede volatilidade, não direção. Aproximação em ponto "
-            "flutuante."
+            "The first bar is excluded because true range needs the previous "
+            "close; the first valid ATR is at index N and N+1 bars are needed. "
+            "It measures volatility, not direction. Floating-point approximation."
         ),
         params={
-            "high": "Série de máximas (float).",
-            "low": "Série de mínimas (float).",
-            "close": "Série de fechamentos (float).",
-            "period": "Número de barras da suavização de Wilder (inteiro >= 1; padrão 14).",
+            "high": "High price series (float).",
+            "low": "Low price series (float).",
+            "close": "Closing price series (float).",
+            "period": "Number of bars in the Wilder smoothing (integer >= 1; default 14).",
         },
     ),
     "obv": IndicatorInfo(
         name="obv",
-        title_pt="On-Balance Volume (OBV)",
+        title_pt="On-Balance Volume — OBV",
         formula=(
-            "OBV_0 = 0; OBV_t = OBV_{t-1} + V_t se C_t > C_{t-1}; "
-            "OBV_{t-1} - V_t se C_t < C_{t-1}; OBV_{t-1} se C_t = C_{t-1}; "
-            "unidade: volume acumulado (mesma unidade de volume)."
+            "OBV_0 = 0; OBV_t = OBV_{t-1} + V_t if C_t > C_{t-1}; "
+            "OBV_{t-1} - V_t if C_t < C_{t-1}; OBV_{t-1} if C_t = C_{t-1}; "
+            "unit: accumulated volume (same unit as volume)."
         ),
         limitations=(
-            "Começa em zero e não possui warm-up. O valor absoluto depende do "
-            "histórico incluído e do volume disponível; barras sem variação de "
-            "preço não alteram o OBV. Volumes fornecidos por provedores podem ser "
-            "aproximados ou ausentes em certos mercados. Aproximação em ponto "
-            "flutuante."
+            "Starts at zero and has no warm-up. The absolute value depends on "
+            "the included history and on the available volume; bars with no "
+            "price change do not change the OBV. Volumes supplied by providers "
+            "may be approximate or missing in some markets. Floating-point "
+            "approximation."
         ),
         params={
-            "close": "Série de preços de fechamento (float).",
-            "volume": "Série de volumes por barra (float, mesma unidade do ativo).",
+            "close": "Closing price series (float).",
+            "volume": "Per-bar volume series (float, same unit as the asset).",
         },
     ),
     "vwap": IndicatorInfo(
         name="vwap",
-        title_pt="VWAP (Preço Médio Ponderado por Volume)",
+        title_pt="VWAP (Volume-Weighted Average Price / Preço Médio Ponderado por Volume)",
         formula=(
             "TP_t = (H_t + L_t + C_t) / 3; "
-            "VWAP_t = Σ(TP_i × V_i) / Σ V_i dentro da sessão "
-            "(somas acumuladas desde o início do grupo/sessão); unidade: preço."
+            "VWAP_t = Σ(TP_i × V_i) / Σ V_i within the session "
+            "(cumulative sums since the start of the group/session); unit: price."
         ),
         limitations=(
-            "Depende da definição de sessão: sem sessions, acumula desde a primeira "
-            "barra de toda a série, o que só é válido para uma única sessão. As "
-            "sessões devem estar alinhadas ao índice dos preços. O preço típico "
-            "(H+L+C)/3 aproxima o preço médio intradiário; volume acumulado zero "
-            "produz NaN e volume não confiável invalida a leitura. Aproximação em "
-            "ponto flutuante."
+            "Depends on the session definition: without sessions, it "
+            "accumulates from the first bar of the whole series, which is only "
+            "valid for a single session. Sessions must be aligned with the "
+            "price index. The typical price (H+L+C)/3 approximates the "
+            "intraday average price; zero accumulated volume produces NaN and "
+            "unreliable volume invalidates the reading. Floating-point "
+            "approximation."
         ),
         params={
-            "high": "Série de máximas (float).",
-            "low": "Série de mínimas (float).",
-            "close": "Série de fechamentos (float).",
-            "volume": "Série de volumes por barra (float, mesma unidade do ativo).",
-            "sessions": "Série opcional com identificador da sessão por barra; "
-            "quando ausente, todas as barras formam um único grupo.",
+            "high": "High price series (float).",
+            "low": "Low price series (float).",
+            "close": "Closing price series (float).",
+            "volume": "Per-bar volume series (float, same unit as the asset).",
+            "sessions": "Optional series with the session identifier per bar; "
+            "when absent, all bars form a single group.",
         },
     ),
 }

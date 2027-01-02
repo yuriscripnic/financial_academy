@@ -33,8 +33,14 @@ def test_list_strategies_is_sorted_with_metadata_and_schema():
     sma = by_name["sma_cross"]
     rsi = by_name["rsi_reversion"]
     assert isinstance(sma, StrategyInfo)
-    assert sma.title_pt == "Cruzamento de médias com stop ATR"
-    assert rsi.title_pt == "Reversão ao RSI com alvos fixos"
+    assert (
+        sma.title_pt
+        == "Moving Average Crossover with ATR Stop (Cruzamento de Médias com Stop ATR)"
+    )
+    assert (
+        rsi.title_pt
+        == "RSI Mean Reversion with Fixed Targets (Reversão ao RSI com Alvos Fixos)"
+    )
     for info in infos:
         assert info.description_pt.strip() != ""
         assert info.params_schema["type"] == "object"

@@ -20,18 +20,18 @@ from marketlab.domain.errors import DomainError
 from marketlab.domain.market_data import AdjustmentPolicy, BarSeries, Timeframe
 from marketlab.ports.market_data import ProviderError
 
-st.set_page_config(page_title="Explorador de Mercado", layout="wide")
+st.set_page_config(page_title="Explorer (Explorador)", layout="wide")
 
 _TIMEFRAMES: dict[str, Timeframe] = {
-    "D1 (diário)": Timeframe.D1,
-    "W1 (semanal)": Timeframe.W1,
-    "H1 (1 hora)": Timeframe.H1,
-    "H4 (4 horas)": Timeframe.H4,
+    "D1 (daily)": Timeframe.D1,
+    "W1 (weekly)": Timeframe.W1,
+    "H1 (1 hour)": Timeframe.H1,
+    "H4 (4 hours)": Timeframe.H4,
     "M30 (30 min)": Timeframe.M30,
     "M15 (15 min)": Timeframe.M15,
     "M5 (5 min)": Timeframe.M5,
     "M1 (1 min)": Timeframe.M1,
-    "MN1 (mensal)": Timeframe.MN1,
+    "MN1 (monthly)": Timeframe.MN1,
 }
 
 
@@ -56,7 +56,7 @@ def _render_series(
 ) -> None:
     frame = bars_frame(series.bars)
 
-    st.subheader("Proveniência dos dados")
+    st.subheader("Data provenance (Proveniência dos dados)")
     st.dataframe(pd.DataFrame(provenance_rows([series])), hide_index=True)
 
     quality = series.quality
@@ -64,23 +64,29 @@ def _render_series(
         issues = pd.DataFrame(
             [
                 {
-                    "Severidade": issue.severity.value,
-                    "Código": issue.code,
-                    "Mensagem": issue.message,
+                    "Severity": issue.severity.value,
+                    "Code": issue.code,
+                    "Message": issue.message,
                 }
                 for issue in quality.issues
             ]
         )
         if quality.has_errors:
-            st.error("A série contém problemas de qualidade de nível ERRO.")
+            st.error(
+                "The series contains ERROR-level data quality issues "
+                "(problemas de qualidade dos dados)."
+            )
         else:
-            st.warning("A série contém avisos de qualidade de dados.")
+            st.warning(
+                "The series contains data quality warnings "
+                "(avisos de qualidade dos dados)."
+            )
         st.dataframe(issues, hide_index=True)
     elif quality is not None:
-        st.info("Nenhum problema de qualidade detectado na série.")
+        st.info("No data quality issues detected in the series.")
 
     if frame.empty:
-        st.warning("Nenhuma barra retornada para o intervalo solicitado.")
+        st.warning("No bars returned for the requested range.")
         return
 
     overlays: dict[str, pd.Series] = {}
@@ -92,9 +98,9 @@ def _render_series(
     if use_bollinger:
         bands = bollinger_bands(close, bollinger_period, bollinger_std)
         suffix = f"({bollinger_period}, {bollinger_std:g})"
-        overlays[f"Bollinger superior {suffix}"] = bands.upper
-        overlays[f"Bollinger médio {suffix}"] = bands.middle
-        overlays[f"Bollinger inferior {suffix}"] = bands.lower
+        overlays[f"Bollinger upper (superior) {suffix}"] = bands.upper
+        overlays[f"Bollinger middle (médio) {suffix}"] = bands.middle
+        overlays[f"Bollinger lower (inferior) {suffix}"] = bands.lower
 
     figure = price_chart(
         series.bars,
@@ -103,24 +109,25 @@ def _render_series(
     )
     st.plotly_chart(figure, use_container_width=True)
 
-    st.subheader("Barras")
-    st.caption("Índice em UTC (open_time). Coluna open_time_utc em ISO 8601.")
+    st.subheader("Bars (Barras)")
+    st.caption("Index in UTC (open_time). Column open_time_utc in ISO 8601.")
     st.dataframe(frame)
 
 
 def main() -> None:
     services = _get_services()
-    st.title("Explorador de Mercado")
+    st.title("Explorer (Explorador)")
     st.write(
-        "Consulte séries históricas OHLCV de ações, ETFs, BDRs, FIIs e "
-        "criptomoedas. Os dados são obtidos sob demanda e exibidos com sua "
-        "proveniência; nada é simulado ou inventado."
+        "Query historical OHLCV series for stocks (ações), ETFs, BDRs (BDRs), "
+        "FIIs / real estate funds (Fundos Imobiliários) and cryptocurrencies "
+        "(criptomoedas). Data is fetched on demand and displayed with its "
+        "provenance (proveniência); nothing is simulated or fabricated."
     )
 
     instrument_id = st.text_input(
-        "Instrumento",
+        "Instrument",
         value="B3:PETR4",
-        help="Exemplos: B3:PETR4, NASDAQ:AAPL, XETR:SAP, XTKS:7203, CRYPTO:BTCUSDT",
+        help="Examples: B3:PETR4, NASDAQ:AAPL, XETR:SAP, XTKS:7203, CRYPTO:BTCUSDT",
         key="explorer_instrument",
     )
     timeframe_label = st.selectbox(
@@ -132,18 +139,18 @@ def main() -> None:
     col_start, col_end = st.columns(2)
     with col_start:
         start_date = st.date_input(
-            "Data inicial", value=date(2023, 1, 1), key="explorer_start"
+            "Start date", value=date(2023, 1, 1), key="explorer_start"
         )
     with col_end:
-        end_date = st.date_input("Data final", value=date.today(), key="explorer_end")
+        end_date = st.date_input("End date", value=date.today(), key="explorer_end")
 
-    with st.expander("Indicadores", expanded=True):
+    with st.expander("Indicators", expanded=True):
         col_sma, col_ema, col_bb = st.columns(3)
         with col_sma:
             use_sma = st.checkbox("SMA", value=True, key="explorer_use_sma")
             sma_period = int(
                 st.number_input(
-                    "Período SMA", min_value=2, max_value=500, value=20,
+                    "SMA period", min_value=2, max_value=500, value=20,
                     step=1, key="explorer_sma_period",
                 )
             )
@@ -151,7 +158,7 @@ def main() -> None:
             use_ema = st.checkbox("EMA", value=True, key="explorer_use_ema")
             ema_period = int(
                 st.number_input(
-                    "Período EMA", min_value=2, max_value=500, value=20,
+                    "EMA period", min_value=2, max_value=500, value=20,
                     step=1, key="explorer_ema_period",
                 )
             )
@@ -161,28 +168,28 @@ def main() -> None:
             )
             bollinger_period = int(
                 st.number_input(
-                    "Período Bollinger", min_value=2, max_value=500, value=20,
+                    "Bollinger period", min_value=2, max_value=500, value=20,
                     step=1, key="explorer_bollinger_period",
                 )
             )
             bollinger_std = float(
                 st.number_input(
-                    "Desvio padrão Bollinger", min_value=0.1, max_value=10.0,
+                    "Bollinger standard deviation", min_value=0.1, max_value=10.0,
                     value=2.0, step=0.1, key="explorer_bollinger_std",
                 )
             )
 
-    if st.button("Buscar dados", key="explorer_fetch"):
+    if st.button("Fetch data", key="explorer_fetch"):
         start_day = _as_date(start_date)
         end_day = _as_date(end_date)
         if start_day > end_day:
-            st.error("A data inicial deve ser anterior ou igual à data final.")
+            st.error("Start date must be earlier than or equal to end date.")
         else:
             cleaned_id = instrument_id.strip()
             try:
                 instrument = services.router.get_instrument(cleaned_id)
                 if instrument is None:
-                    st.error(f"Instrumento desconhecido ou não suportado: {cleaned_id}.")
+                    st.error(f"Unknown or unsupported instrument: {cleaned_id}.")
                 else:
                     start_dt, end_dt = date_range_to_utc_window(
                         start_day, end_day, instrument.venue.timezone
@@ -196,7 +203,7 @@ def main() -> None:
                     )
                     st.session_state["last_explorer_series"] = series
             except (ProviderError, DomainError, ValueError, httpx.HTTPError) as exc:
-                st.error(f"Não foi possível obter os dados solicitados: {exc}")
+                st.error(f"Could not fetch the requested data: {exc}")
 
     stored_series = st.session_state.get("last_explorer_series")
     if stored_series is not None:

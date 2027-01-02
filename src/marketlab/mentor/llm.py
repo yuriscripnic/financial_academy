@@ -60,7 +60,7 @@ def _extract_text(response: Any) -> str:
             parts.append(text)
     joined = "\n".join(parts)
     if not joined.strip():
-        raise MentorUnavailableError("o mentor LLM não retornou bloco de texto.")
+        raise MentorUnavailableError("Mentor LLM returned no text block.")
     return joined
 
 
@@ -87,14 +87,14 @@ class AnthropicMentorLLM:
             anthropic_module = importlib.import_module("anthropic")
         except ImportError as exc:
             raise MentorUnavailableError(
-                "pacote opcional 'anthropic' não está instalado; "
-                "instale o extra 'llm' para habilitar o mentor com LLM."
+                "optional package 'anthropic' is not installed; "
+                "install the 'llm' extra to enable the mentor LLM."
             ) from exc
         try:
             self._client = anthropic_module.Anthropic(api_key=api_key)
         except Exception as exc:  # pragma: no cover - defensive SDK init guard
             raise MentorUnavailableError(
-                f"falha ao inicializar o cliente Anthropic: {exc}"
+                f"failed to initialize Anthropic client: {exc}"
             ) from exc
 
     def complete(self, system: str, messages: list[ChatMessage]) -> str:
@@ -107,7 +107,7 @@ class AnthropicMentorLLM:
                 messages=payload,
             )
         except Exception as exc:
-            raise MentorUnavailableError(f"falha ao chamar o mentor LLM: {exc}") from exc
+            raise MentorUnavailableError(f"failed to call mentor LLM: {exc}") from exc
         return _extract_text(response)
 
     def __repr__(self) -> str:
@@ -145,7 +145,7 @@ class OpenCodeGoMentorLLM:
         timeout: float = 60.0,
     ) -> None:
         if not api_key or not api_key.strip():
-            raise MentorUnavailableError("chave da API OpenCode Go ausente.")
+            raise MentorUnavailableError("OpenCode Go API key missing.")
         self.model = model
         self._base_url = base_url.rstrip("/")
         self._session_id = session_id
@@ -178,10 +178,10 @@ class OpenCodeGoMentorLLM:
             data = response.json()
         except httpx.HTTPStatusError as exc:
             raise MentorUnavailableError(
-                f"falha ao chamar o mentor LLM (HTTP {exc.response.status_code})."
+                f"failed to call mentor LLM (HTTP {exc.response.status_code})."
             ) from exc
         except Exception as exc:
-            raise MentorUnavailableError(f"falha ao chamar o mentor LLM: {exc}") from exc
+            raise MentorUnavailableError(f"failed to call mentor LLM: {exc}") from exc
         return _extract_openai_content(data)
 
     def __repr__(self) -> str:
@@ -193,8 +193,8 @@ def _extract_openai_content(data: Any) -> str:
         content = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
         raise MentorUnavailableError(
-            "o mentor LLM não retornou texto em formato esperado."
+            "Mentor LLM returned text in an unexpected format."
         ) from exc
     if not isinstance(content, str) or not content.strip():
-        raise MentorUnavailableError("o mentor LLM não retornou texto.")
+        raise MentorUnavailableError("Mentor LLM returned no text.")
     return content

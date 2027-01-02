@@ -189,11 +189,11 @@ def test_strategy_lab_initial_render_does_not_fetch_and_shows_guidance(monkeypat
     assert not at.exception
     assert "last_backtest_report" not in at.session_state
     labels = [button.label for button in at.button]
-    assert "Executar backtest" in labels
-    assert "Pedir revisão ao mentor" not in labels
-    assert "Analisar robustez" not in labels
-    assert any("Executar backtest" in info.value for info in at.info)
-    cdi = next(c for c in at.checkbox if c.label == "Comparar com CDI")
+    assert "Run backtest" in labels
+    assert "Request mentor review" not in labels
+    assert "Analyze robustness" not in labels
+    assert any("Run backtest" in info.value for info in at.info)
+    cdi = next(c for c in at.checkbox if c.label == "Compare with CDI")
     assert cdi.value is True
 
 
@@ -208,7 +208,7 @@ def test_strategy_lab_initial_form_defaults_and_timeframe(monkeypatch):
     start = next(w for w in at.date_input if w.key == "sl_start")
     assert start.value == date(2023, 1, 1)
     timeframe = next(w for w in at.selectbox if w.key == "sl_timeframe")
-    assert timeframe.options == ["D1 (diário)"]
+    assert timeframe.options == ["D1 (daily)"]
     assert timeframe.disabled is True
     risk = next(w for w in at.selectbox if w.key == "sl_sizing_rule")
     assert len(risk.options) == 3
@@ -234,7 +234,9 @@ def test_strategy_lab_generates_parameter_inputs_for_selected_strategy(monkeypat
 
     strategy_select = next(w for w in at.selectbox if w.key == "sl_strategy")
     sma_label = next(
-        option for option in strategy_select.options if "Cruzamento de médias" in option
+        option
+        for option in strategy_select.options
+        if "Moving Average Crossover" in option
     )
     strategy_select.set_value(sma_label).run()
     assert not at.exception
@@ -258,49 +260,50 @@ def test_strategy_lab_rerun_renders_stored_report_without_fetch(monkeypatch):
     assert not at.exception
     headers = [subheader.value for subheader in at.subheader]
     for expected in (
-        "Métricas",
-        "Curva de patrimônio",
-        "Operações",
-        "Ordens rejeitadas",
-        "Modelo de custos",
-        "Notas metodológicas",
-        "Proveniência dos dados",
+        "Metrics (Métricas)",
+        "Equity curve (Curva de patrimônio)",
+        "Trades (Operações)",
+        "Rejected orders (Ordens rejeitadas)",
+        "Cost model (Modelo de custos)",
+        "Methodology notes (Notas metodológicas)",
+        "Data provenance (Proveniência dos dados)",
     ):
         assert expected in headers
     labels = [button.label for button in at.button]
-    assert "Pedir revisão ao mentor" in labels
-    assert "Analisar robustez" in labels
+    assert "Request mentor review" in labels
+    assert "Analyze robustness" in labels
 
     metrics_frame = at.dataframe[0].value
+    assert list(metrics_frame.columns) == ["Metric", "Value"]
     metrics_map = dict(
-        zip(metrics_frame["Indicador"], metrics_frame["Valor"], strict=True)
+        zip(metrics_frame["Metric"], metrics_frame["Value"], strict=True)
     )
-    assert metrics_map["Retorno total"] == "4.00%"
-    assert metrics_map["Operações (trades)"] == "1"
-    assert metrics_map["Custos totais"] == "0.00 BRL"
+    assert metrics_map["Total return (retorno total)"] == "4.00%"
+    assert metrics_map["Trades (operações)"] == "1"
+    assert metrics_map["Total costs (custos)"] == "0.00 BRL"
     assert metrics_map["Benchmark (CDI)"] == "5.00%"
 
     frames = [frame.value for frame in at.dataframe]
-    rejected_frames = [frame for frame in frames if "Motivo" in frame.columns]
+    rejected_frames = [frame for frame in frames if "Reason" in frame.columns]
     assert len(rejected_frames) == 1
-    assert rejected_frames[0].iloc[0]["Motivo"] == "short_disabled"
+    assert rejected_frames[0].iloc[0]["Reason"] == "short_disabled"
 
-    trade_frames = [frame for frame in frames if "P&L líquido" in frame.columns]
+    trade_frames = [frame for frame in frames if "Net P&L" in frame.columns]
     assert len(trade_frames) == 1
-    assert trade_frames[0].iloc[0]["P&L líquido"] == "40.00 BRL"
+    assert trade_frames[0].iloc[0]["Net P&L"] == "40.00 BRL"
 
     markdown_text = " ".join(markdown.value for markdown in at.markdown)
     assert "look-ahead" in markdown_text
     assert "sobreviv" in markdown_text.lower()
 
-    cost_frames = [frame for frame in frames if "Campo" in frame.columns]
+    cost_frames = [frame for frame in frames if "Field" in frame.columns]
     assert len(cost_frames) == 1
-    cost_map = dict(zip(cost_frames[0]["Campo"], cost_frames[0]["Valor"], strict=True))
-    assert cost_map["ID do modelo"] == "assumption_zero_costs"
-    assert cost_map["Fonte"] == "placeholder assumption"
-    assert cost_map["Data de vigência"] == "2024-01-01"
+    cost_map = dict(zip(cost_frames[0]["Field"], cost_frames[0]["Value"], strict=True))
+    assert cost_map["Model ID"] == "assumption_zero_costs"
+    assert cost_map["Source"] == "placeholder assumption"
+    assert cost_map["Effective date"] == "2024-01-01"
     assert any(
-        "padrão" in warning.value or "fallback" in warning.value
+        "default" in warning.value or "fallback" in warning.value
         for warning in at.warning
     )
     assert len(at.get("plotly_chart")) == 1
@@ -313,18 +316,23 @@ def test_strategy_lab_review_button_stores_packet_and_renders_observations(monke
     at.session_state["last_backtest_report"] = report
     at.session_state["last_backtest_benchmark_series"] = benchmark
     at.run()
-    _button(at, "Pedir revisão ao mentor").click().run()
+    _button(at, "Request mentor review").click().run()
     assert not at.exception
     packet = at.session_state["last_review_packet"]
     assert packet.subject == "backtest"
     assert packet.observations
     headers = [subheader.value for subheader in at.subheader]
-    assert "Revisão pedagógica" in headers
+    assert "Pedagogical review (Revisão pedagógica)" in headers
     review_frames = [
-        frame.value for frame in at.dataframe if "Tipo" in frame.value.columns
+        frame.value for frame in at.dataframe if "Kind" in frame.value.columns
     ]
     assert len(review_frames) == 1
-    assert set(review_frames[0]["Tipo"]) <= {"Força", "Risco", "Pergunta", "Exercício"}
+    assert set(review_frames[0]["Kind"]) <= {
+        "Strength (Força)",
+        "Risk (Risco)",
+        "Question (Pergunta)",
+        "Exercise (Exercício)",
+    }
     assert any("Mentor" in info.value for info in at.info)
 
 
@@ -332,7 +340,7 @@ def test_strategy_lab_unknown_namespace_shows_error_and_no_report(monkeypatch):
     _no_network(monkeypatch)
     at = AppTest.from_file(str(PAGES / "3_Strategy_Lab.py"), default_timeout=15).run()
     next(w for w in at.text_input if w.key == "sl_instrument").set_value("UNKNOWN:FOO")
-    _button(at, "Executar backtest").click().run()
+    _button(at, "Run backtest").click().run()
     assert not at.exception
     assert len(at.error) >= 1
     assert "last_backtest_report" not in at.session_state
@@ -343,9 +351,9 @@ def test_strategy_lab_validates_date_range_before_fetching(monkeypatch):
     at = AppTest.from_file(str(PAGES / "3_Strategy_Lab.py"), default_timeout=15).run()
     next(w for w in at.date_input if w.key == "sl_start").set_value(date(2024, 2, 1))
     next(w for w in at.date_input if w.key == "sl_end").set_value(date(2024, 1, 1))
-    _button(at, "Executar backtest").click().run()
+    _button(at, "Run backtest").click().run()
     assert not at.exception
-    assert any("data inicial" in error.value.lower() for error in at.error)
+    assert any("start date" in error.value.lower() for error in at.error)
     assert "last_backtest_report" not in at.session_state
 
 
@@ -421,13 +429,13 @@ def test_strategy_lab_robustness_button_stores_strategy_packet(monkeypatch):
     at.session_state["last_backtest_benchmark_series"] = benchmark
     at.session_state["last_backtest_context"] = _stored_context()
     at.run()
-    _button(at, "Analisar robustez").click().run()
+    _button(at, "Analyze robustness").click().run()
     assert not at.exception
     packet = at.session_state["last_review_packet"]
     assert packet.subject == "strategy"
     assert packet.subject_id == "sma_cross"
     headers = [subheader.value for subheader in at.subheader]
-    assert "Revisão pedagógica" in headers
+    assert "Pedagogical review (Revisão pedagógica)" in headers
 
 
 def _fake_market_fixtures(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -525,7 +533,7 @@ def test_strategy_lab_successful_run_stores_report_with_cdi_benchmark(monkeypatc
     next(w for w in at.text_input if w.key == "sl_instrument").set_value(
         "CRYPTO:BTCUSDT"
     )
-    _button(at, "Executar backtest").click().run()
+    _button(at, "Run backtest").click().run()
     assert not at.exception
     report = at.session_state["last_backtest_report"]
     assert report.result.instrument.id == "CRYPTO:BTCUSDT"
@@ -544,8 +552,8 @@ def test_strategy_lab_successful_run_stores_report_with_cdi_benchmark(monkeypatc
     assert risk.allow_short is False
     assert "last_review_packet" not in at.session_state
     headers = [subheader.value for subheader in at.subheader]
-    assert "Métricas" in headers
-    assert "Notas metodológicas" in headers
+    assert "Metrics (Métricas)" in headers
+    assert "Methodology notes (Notas metodológicas)" in headers
 
 
 def test_strategy_lab_cdi_failure_warns_and_runs_without_benchmark(monkeypatch):
@@ -560,13 +568,13 @@ def test_strategy_lab_cdi_failure_warns_and_runs_without_benchmark(monkeypatch):
     next(w for w in at.text_input if w.key == "sl_instrument").set_value(
         "CRYPTO:BTCUSDT"
     )
-    _button(at, "Executar backtest").click().run()
+    _button(at, "Run backtest").click().run()
     assert not at.exception
     report = at.session_state["last_backtest_report"]
     assert report.benchmark is None
     assert at.session_state["last_backtest_benchmark_series"] is None
     assert any(
-        "benchmark CDI" in warning.value for warning in at.warning
+        "CDI benchmark" in warning.value for warning in at.warning
     )
 
 
@@ -589,7 +597,7 @@ def test_strategy_lab_corporate_actions_unavailable_runs_with_price_return_warni
     next(w for w in at.text_input if w.key == "sl_instrument").set_value(
         "CRYPTO:BTCUSDT"
     )
-    _button(at, "Executar backtest").click().run()
+    _button(at, "Run backtest").click().run()
     assert not at.exception
     report = at.session_state["last_backtest_report"]
     joined_notes = " ".join(report.methodology_notes)
@@ -669,7 +677,7 @@ def test_strategy_lab_fetches_venue_local_date_window_for_xhkg(monkeypatch):
     next(w for w in at.text_input if w.key == "sl_instrument").set_value("XHKG:0700")
     next(w for w in at.date_input if w.key == "sl_start").set_value(date(2024, 1, 2))
     next(w for w in at.date_input if w.key == "sl_end").set_value(date(2024, 1, 20))
-    _button(at, "Executar backtest").click().run()
+    _button(at, "Run backtest").click().run()
     assert not at.exception
     assert captured == [
         (
@@ -689,12 +697,12 @@ def test_strategy_lab_failed_run_clears_stale_report_and_packet(monkeypatch):
     at.session_state["last_review_packet"] = review_backtest(report)
     at.run()
     headers = [subheader.value for subheader in at.subheader]
-    assert "Métricas" in headers
-    assert "Revisão pedagógica" in headers
+    assert "Metrics (Métricas)" in headers
+    assert "Pedagogical review (Revisão pedagógica)" in headers
 
     next(w for w in at.date_input if w.key == "sl_start").set_value(date(2024, 2, 1))
     next(w for w in at.date_input if w.key == "sl_end").set_value(date(2024, 1, 1))
-    _button(at, "Executar backtest").click().run()
+    _button(at, "Run backtest").click().run()
     assert not at.exception
     assert len(at.error) >= 1
     for key in (
@@ -705,9 +713,9 @@ def test_strategy_lab_failed_run_clears_stale_report_and_packet(monkeypatch):
     ):
         assert key not in at.session_state
     headers = [subheader.value for subheader in at.subheader]
-    assert "Métricas" not in headers
-    assert "Revisão pedagógica" not in headers
-    assert any("Executar backtest" in info.value for info in at.info)
+    assert "Metrics (Métricas)" not in headers
+    assert "Pedagogical review (Revisão pedagógica)" not in headers
+    assert any("Run backtest" in info.value for info in at.info)
 
 
 def test_strategy_lab_failed_robustness_clears_stale_packet(monkeypatch):
@@ -721,9 +729,9 @@ def test_strategy_lab_failed_robustness_clears_stale_packet(monkeypatch):
     at.session_state["last_backtest_context"] = context
     at.session_state["last_review_packet"] = review_backtest(report)
     at.run()
-    _button(at, "Analisar robustez").click().run()
+    _button(at, "Analyze robustness").click().run()
     assert not at.exception
     assert len(at.error) >= 1
     assert "last_review_packet" not in at.session_state
     headers = [subheader.value for subheader in at.subheader]
-    assert "Revisão pedagógica" not in headers
+    assert "Pedagogical review (Revisão pedagógica)" not in headers
