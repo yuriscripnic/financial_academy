@@ -88,7 +88,9 @@ ruff check .
 # Tipos
 mypy src
 
-# Aplicação Streamlit
+# Aplicação Streamlit (script de conveniência: cria/usa .venv e inicia)
+./start.sh
+# ou diretamente:
 streamlit run src/marketlab/app/streamlit_app.py
 
 # Migrações do banco (URL via MARKETLAB_DATABASE_URL ou alembic.ini)
